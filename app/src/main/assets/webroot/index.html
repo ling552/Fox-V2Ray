@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>Re Magic V2Ray Control Board</title>
+    <title>Fox V2Ray Control Board</title>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link rel="icon" type="image/png" sizes="192x192" href="favicon.png">
     <link rel="apple-touch-icon" href="favicon.png">
@@ -19,7 +19,7 @@
                             data-i18n-aria="nav_back" aria-label="Back" style="display:none;">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
                     </button>
-                    <h1>Re Magic V2Ray</h1>
+                    <h1>Fox V2Ray</h1>
                 </div>
             </div>
             <div class="header-top-row header-status-row">
@@ -575,7 +575,7 @@
                     <h3 data-i18n="access_title">Access permissions</h3>
                     <button type="button" class="access-help-btn" onclick="openAccessHelp()" data-i18n-aria="access_howto_title" aria-label="How apps connect">?</button>
                 </div>
-                <p class="restart-notice" data-i18n="access_notice">Other apps and websites can ask Re Magic V2Ray to route your traffic through a server of theirs. You are always asked first, and the connection only lasts until you disconnect: your own nodes are never changed.</p>
+                <p class="restart-notice" data-i18n="access_notice">Other apps and websites can ask Fox V2Ray to route your traffic through a server of theirs. You are always asked first, and the connection only lasts until you disconnect: your own nodes are never changed.</p>
 
                 <div id="access-session-box" class="settings-group-box ext-session-box" style="display:none;">
                     <div class="ext-banner-text">
@@ -826,7 +826,7 @@
                 <div class="settings-group-box" id="vpn-always-box" style="display:none;">
                     <h4 data-i18n="grp_always_on">Always-on VPN</h4>
                     <div class="setting-item-row">
-                        <label for="btn-vpn-always"><span data-i18n="lbl_always_on">Always-on VPN</span><small data-i18n="desc_always_on">Let Android start Re Magic V2Ray by itself after a reboot or when the VPN drops. Switch it on in the system VPN settings, where &ldquo;Block connections without VPN&rdquo; is also found. VpnService mode only.</small><small id="app-always-on-status"></small></label>
+                        <label for="btn-vpn-always"><span data-i18n="lbl_always_on">Always-on VPN</span><small data-i18n="desc_always_on">Let Android start Fox V2Ray by itself after a reboot or when the VPN drops. Switch it on in the system VPN settings, where &ldquo;Block connections without VPN&rdquo; is also found. VpnService mode only.</small><small id="app-always-on-status"></small></label>
                         <button type="button" class="btn btn-secondary" id="btn-vpn-always" data-i18n="btn_open_vpn_settings">Open VPN settings</button>
                     </div>
                 </div>
@@ -896,7 +896,7 @@
                 <div class="settings-group-box">
                     <h4 data-i18n="grp_logs">Logs &amp; diagnostics</h4>
                     <div class="setting-item-row">
-                        <label for="btn-export-logs"><span data-i18n="lbl_export_logs">Export app logs</span><small data-i18n="desc_export_logs">Saves a zip with app and Xray logs, settings, config (UUIDs hidden) and device info to Download/MagicV2Ray. Attach it when reporting a bug.</small></label>
+                        <label for="btn-export-logs"><span data-i18n="lbl_export_logs">Export app logs</span><small data-i18n="desc_export_logs">Saves a zip with app and Xray logs, settings, config (UUIDs hidden) and device info to Download/FoxV2Ray. Attach it when reporting a bug.</small></label>
                         <button type="button" class="btn btn-secondary" id="btn-export-logs" data-i18n="btn_export_logs">Export</button>
                     </div>
                 </div>
@@ -909,10 +909,10 @@
         <div id="tab-about" class="tab-content">
             <section class="settings-form-panel about-panel">
                 <div class="settings-group-box about-hero">
-                    <h3>Re Magic V2Ray</h3>
+                    <h3>Fox V2Ray</h3>
                     <p class="about-tagline" data-i18n="about_tagline">System-wide proxy for rooted Android, powered by Xray-core.</p>
                     <p class="about-version" id="about-version-row" hidden><span data-i18n="about_version">Module version</span>: <b id="about-version"></b></p>
-                    <p class="about-intro" data-i18n="about_intro">Re Magic V2Ray runs as a root daemon and marks traffic at the Netfilter layer, so every app — system UIDs and hotspot clients included — goes through your proxy without taking Android's single VPN slot.</p>
+                    <p class="about-intro" data-i18n="about_intro">Fox V2Ray runs as a root daemon and marks traffic at the Netfilter layer, so every app — system UIDs and hotspot clients included — goes through your proxy without taking Android's single VPN slot.</p>
                 </div>
 
                 <div class="settings-group-box">
@@ -930,7 +930,7 @@
 
                 <div class="settings-group-box">
                     <h4 data-i18n="about_credits_title">Credits</h4>
-                    <p class="about-intro" data-i18n="about_credits_desc">Based on Magic V2Ray by HuskyDG (original author). Built with these open-source projects:</p>
+                    <p class="about-intro" data-i18n="about_credits_desc">Based on Fox V2Ray by HuskyDG (original author). Built with these open-source projects:</p>
                     <a class="about-link" data-about-link="original" href="#" target="_blank" rel="noopener noreferrer" onclick="openExternalLink(event, this)"><span class="about-link-text"><span>HuskyDG</span><small>@vincentng295 · <span data-i18n="about_original_author">Original author</span></small></span><svg class="about-link-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
                     <a class="about-link" data-about-link="xray" href="#" target="_blank" rel="noopener noreferrer" onclick="openExternalLink(event, this)"><span>Xray-core</span><svg class="about-link-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
                     <a class="about-link" data-about-link="openxtun" href="#" target="_blank" rel="noopener noreferrer" onclick="openExternalLink(event, this)"><span>openxtun</span><svg class="about-link-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>

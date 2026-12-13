@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
  *
  * <p>Files are never read from a path: the caller hands over {@code content://} URIs and grants read access with
  * {@code Intent.FLAG_GRANT_READ_URI_PERMISSION} + {@code ClipData}. Only a URI that is also in the intent's ClipData is
- * opened, so a caller cannot point Magic V2Ray at something it was not allowed to read itself, and links / browsers can
+ * opened, so a caller cannot point Fox V2Ray at something it was not allowed to read itself, and links / browsers can
  * never carry files at all.
  *
  * <p>Life of an asset: <em>staged</em> in the app cache while the request waits for the user's answer (checked, hashed,
@@ -97,8 +97,8 @@ final class ExternalAssets {
         if (!"content".equalsIgnoreCase(u.getScheme()) || u.getAuthority() == null) {
             throw new FileError("only content:// uris are accepted");
         }
-        // A file of Magic V2Ray itself is never a source (its providers answer to anybody).
-        if (u.getAuthority().startsWith(c.getPackageName())) throw new FileError("this uri belongs to Magic V2Ray itself");
+        // A file of Fox V2Ray itself is never a source (its providers answer to anybody).
+        if (u.getAuthority().startsWith(c.getPackageName())) throw new FileError("this uri belongs to Fox V2Ray itself");
         if (!granted(i).contains(u.toString())) {
             throw new FileError("uri not granted: add it to the intent's ClipData with FLAG_GRANT_READ_URI_PERMISSION");
         }

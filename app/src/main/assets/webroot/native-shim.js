@@ -1,4 +1,4 @@
-// Glue for the Magic V2Ray APK host (WebView). Loaded first, before helper.js.
+// Glue for the Fox V2Ray APK host (WebView). Loaded first, before helper.js.
 //
 // The APK injects a `ksu`-compatible bridge (exec / listPackages /
 // getPackagesInfo) so the rest of the WebUI runs unchanged. This file only adds

@@ -37,7 +37,7 @@ void ensure_exclude_app_chain(void);
 void sync_exclude_apps(void);
 void apps_monitor_start(void);
 void apps_monitor_stop(void);
-long self_app_uid(int tries);          /* uid of the Magic V2Ray app, -1 if unknown */
+long self_app_uid(int tries);          /* uid of the Fox V2Ray app, -1 if unknown */
 
 /* routing.c */
 int  apply_routing_rules(void);

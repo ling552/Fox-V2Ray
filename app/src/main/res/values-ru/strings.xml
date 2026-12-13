@@ -1,23 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Re Magic V2Ray</string>
+    <string name="app_name">Fox V2Ray</string>
     <string name="setup_checking_root">Проверка root-доступа…</string>
-    <string name="setup_checking_module">Проверка модуля Re Magic V2Ray…</string>
+    <string name="setup_checking_module">Проверка модуля Fox V2Ray…</string>
     <string name="setup_installing">Установка модуля в /data/adb/modules/magic_v2ray…</string>
     <string name="setup_starting">Запуск службы…</string>
-    <string name="err_no_root">Нужен root-доступ.\n\nПредоставьте Re Magic V2Ray права суперпользователя в Magisk, KernelSU или APatch и нажмите «Повторить».</string>
+    <string name="err_no_root">Нужен root-доступ.\n\nПредоставьте Fox V2Ray права суперпользователя в Magisk, KernelSU или APatch и нажмите «Повторить».</string>
     <string name="err_install">Не удалось установить модуль.</string>
     <string name="reboot_hint">Модуль обновлён. Перезагрузите устройство, чтобы запустить новый движок.</string>
     <string name="retry">Повторить</string>
     <string name="exit">Выход</string>
-    <string name="tile_label">Re Magic V2Ray</string>
+    <string name="tile_label">Fox V2Ray</string>
     <string name="tile_on">Вкл.</string>
     <string name="tile_off">Выкл.</string>
     <string name="tile_busy">Выполняется…</string>
     <string name="tile_unavailable">Недоступно</string>
     <string name="use_nonroot">Использовать режим без root (VpnService)</string>
-    <string name="welcome_title">Добро пожаловать в Re Magic V2Ray!</string>
-    <string name="welcome_subtitle">Re Magic V2Ray предлагает два способа запуска прокси. Выберите подходящий:</string>
+    <string name="welcome_title">Добро пожаловать в Fox V2Ray!</string>
+    <string name="welcome_subtitle">Fox V2Ray предлагает два способа запуска прокси. Выберите подходящий:</string>
     <string name="welcome_hint">Режим можно сменить в любой момент в настройках приложения.</string>
     <string name="mode_root_title">Режим root</string>
     <string name="mode_vpn_title">Режим VPN</string>
@@ -28,7 +28,7 @@
     <string name="feat_background">Работает в фоне</string>
     <string name="feat_compatible">Совместимо</string>
     <string name="err_no_root_title">Нужен root-доступ</string>
-    <string name="err_no_root_body">Предоставьте Re Magic V2Ray права суперпользователя в Magisk, KernelSU или APatch и нажмите «Повторить».</string>
+    <string name="err_no_root_body">Предоставьте Fox V2Ray права суперпользователя в Magisk, KernelSU или APatch и нажмите «Повторить».</string>
     <string name="err_install_title">Ошибка настройки</string>
     <string name="vpn_channel">Состояние прокси</string>
     <string name="notif_title_on">Прокси активен</string>
@@ -58,7 +58,7 @@
     <string name="ext_unnamed">безымянное подключение</string>
     <string name="ext_ended">Внешнее подключение завершено</string>
     <string name="ext_no_session">Внешних подключений нет</string>
-    <string name="ext_prompt_question">Разрешить %1$s подключаться через Re Magic V2Ray?</string>
+    <string name="ext_prompt_question">Разрешить %1$s подключаться через Fox V2Ray?</string>
     <string name="ext_prompt_always">Всегда разрешать</string>
     <string name="ext_prompt_once">Разрешить один раз</string>
     <string name="ext_prompt_deny">Запретить</string>
@@ -86,7 +86,7 @@
     <string name="ext_prompt_warn_loop">⚠ Этот сервер находится на этом устройстве. Приложение, которое его обслуживает, нужно исключить из VPN, иначе его собственный трафик зациклится.</string>
     <string name="update_channel">Обновления приложения</string>
     <string name="update_notif_title">Доступно обновление</string>
-    <string name="update_notif_text">Доступна версия Re Magic V2Ray %1$s. Нажмите, чтобы посмотреть.</string>
+    <string name="update_notif_text">Доступна версия Fox V2Ray %1$s. Нажмите, чтобы посмотреть.</string>
 
     <!-- adb pairing screen / notification -->
     <string name="adb_title">Сопряжение adb</string>
@@ -143,5 +143,5 @@
     <string name="terms_agree">Принимаю</string>
     <string name="terms_read">Читать полностью</string>
     <string name="terms_decline">Отклонить</string>
-    <string name="terms_body">Используя Magic V2Ray, вы соглашаетесь со следующим.\n\n1. Magic V2Ray — бесплатный технический инструмент с открытым исходным кодом. Он не предоставляет серверы, прокси, VPN или какой-либо контент.\n\n2. Режим root изменяет сетевую часть системы (iptables, маршрутизация, TUN, файлы модуля). Это может привести к потере связи, проблемам с VoLTE/IMS или точкой доступа, бутлупу или потере данных. Вы используете программу на свой страх и риск; заранее сделайте резервную копию.\n\n3. Серверы, узлы, подписки и файлы правил вы предоставляете сами. Автор не владеет ими и не контролирует их, не ручается за их безопасность, законность и конфиденциальность. Прокси-сервер может видеть или записывать ваш трафик. Незашифрованные протоколы могут быть прочитаны или изменены третьими лицами.\n\n4. Вы самостоятельно отвечаете за соблюдение применимых к вам законов. Не используйте программу для противоправных целей или во вред другим.\n\n5. Автор не проверяет приложения, использующие External API. Разрешайте доступ только тем, которым доверяете.\n\n6. Программа предоставляется «КАК ЕСТЬ» (AS IS), без каких-либо гарантий. Анонимность, безопасность и доступ к любому сервису не гарантируются.\n\n7. В максимальной степени, допускаемой законом, автор и участники разработки не несут ответственности за ущерб, возникший в связи с использованием или невозможностью использования программы.\n\nНазвания третьих сторон (Xray, V2Ray, Magisk, KernelSU, Cloudflare и др.) принадлежат их владельцам; проект не связан с ними. Лицензия GPL-3.0.</string>
+    <string name="terms_body">Используя Fox V2Ray, вы соглашаетесь со следующим.\n\n1. Fox V2Ray — бесплатный технический инструмент с открытым исходным кодом. Он не предоставляет серверы, прокси, VPN или какой-либо контент.\n\n2. Режим root изменяет сетевую часть системы (iptables, маршрутизация, TUN, файлы модуля). Это может привести к потере связи, проблемам с VoLTE/IMS или точкой доступа, бутлупу или потере данных. Вы используете программу на свой страх и риск; заранее сделайте резервную копию.\n\n3. Серверы, узлы, подписки и файлы правил вы предоставляете сами. Автор не владеет ими и не контролирует их, не ручается за их безопасность, законность и конфиденциальность. Прокси-сервер может видеть или записывать ваш трафик. Незашифрованные протоколы могут быть прочитаны или изменены третьими лицами.\n\n4. Вы самостоятельно отвечаете за соблюдение применимых к вам законов. Не используйте программу для противоправных целей или во вред другим.\n\n5. Автор не проверяет приложения, использующие External API. Разрешайте доступ только тем, которым доверяете.\n\n6. Программа предоставляется «КАК ЕСТЬ» (AS IS), без каких-либо гарантий. Анонимность, безопасность и доступ к любому сервису не гарантируются.\n\n7. В максимальной степени, допускаемой законом, автор и участники разработки не несут ответственности за ущерб, возникший в связи с использованием или невозможностью использования программы.\n\nНазвания третьих сторон (Xray, V2Ray, Magisk, KernelSU, Cloudflare и др.) принадлежат их владельцам; проект не связан с ними. Лицензия GPL-3.0.</string>
 </resources>

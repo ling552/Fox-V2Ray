@@ -1,4 +1,4 @@
-/* Magic V2Ray service - shared constants and tiny utilities.
+/* Fox V2Ray service - shared constants and tiny utilities.
  * Port of service.sh sections 1 and 4. */
 #ifndef MV_COMMON_H
 #define MV_COMMON_H

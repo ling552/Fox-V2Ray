@@ -1,4 +1,4 @@
-/* ===== Material Design 3 — Magic V2Ray ===== */
+/* ===== Material Design 3 — Fox V2Ray ===== */
 
 /* MD3 Color Tokens — dark/green fallback; theme.js sets the real light/dark scheme at runtime */
 :root {
@@ -3956,7 +3956,7 @@ body {
 }
 
 /* ============================================================================
-   Re Magic V2Ray — Android 17 / Material 3 Expressive design layer
+   Fox V2Ray — Android 17 / Material 3 Expressive design layer
    Dynamic (Monet) palette + liquid-glass surfaces. Kept at the end so it
    overrides the original flat Material 3 skin without touching feature CSS.
    ========================================================================== */

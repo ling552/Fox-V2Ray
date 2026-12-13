@@ -39,7 +39,7 @@ import java.util.Locale;
  * actions, and a tap on the "connection request" notification).
  *
  * <p>It is a translucent activity: the permission dialog is drawn right over the app that asked, like
- * Shizuku's, and Magic V2Ray itself is never brought to the front. "Deny" and a tap outside just close it.
+ * Shizuku's, and Fox V2Ray itself is never brought to the front. "Deny" and a tap outside just close it.
  * "Allow" parks the request as approved and lets the WebUI (which owns config generation) do the work in the
  * background, reporting only with a toast; see external.js (req.approved).
  *
@@ -198,7 +198,7 @@ public class ExternalPromptActivity extends Activity {
             MainActivity m = MainActivity.current;
             req.put("approved", true);              // external.js: no dialog, no loading overlay, result as a toast
             if (m == null && ExternalHeadless.usable(app)) {
-                // The app has no screen: the WebUI runs hidden, in a service, and Magic V2Ray is never shown.
+                // The app has no screen: the WebUI runs hidden, in a service, and Fox V2Ray is never shown.
                 req.put("cold", false);             // nothing to step back from
                 ExternalSession.queue(app, req);
                 ExternalHeadless.submit(app, req);
@@ -458,7 +458,7 @@ public class ExternalPromptActivity extends Activity {
         }
         card.addView(icon, new LinearLayout.LayoutParams(dp(56), dp(56)));
 
-        // "Allow <b>app</b> to connect through Magic V2Ray?"
+        // "Allow <b>app</b> to connect through Fox V2Ray?"
         String q = getString(R.string.ext_prompt_question, "\u0001");
         int at = q.indexOf('\u0001');
         SpannableStringBuilder sb = new SpannableStringBuilder(q.replace("\u0001", who));

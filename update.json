@@ -1,12 +1,12 @@
 {
-  "version": "v6.2.0",
-  "versionCode": 229,
-  "zipUrl": "https://github.com/ling552/Re-Magic-V2Ray/releases/download/v6.2.0/magic_v2ray-v6.2.0-universal.apk",
+  "version": "v6.3.0",
+  "versionCode": 241,
+  "zipUrl": "https://github.com/ling552/Fox-V2Ray/releases/download/v6.3.0/fox_v2ray-v6.3.0-universal.apk",
   "arch": {
-    "arm64-v8a": "https://github.com/ling552/Re-Magic-V2Ray/releases/download/v6.2.0/magic_v2ray-v6.2.0-arm64-v8a.apk",
-    "armeabi-v7a": "https://github.com/ling552/Re-Magic-V2Ray/releases/download/v6.2.0/magic_v2ray-v6.2.0-armeabi-v7a.apk",
-    "x86_64": "https://github.com/ling552/Re-Magic-V2Ray/releases/download/v6.2.0/magic_v2ray-v6.2.0-x86_64.apk",
-    "x86": "https://github.com/ling552/Re-Magic-V2Ray/releases/download/v6.2.0/magic_v2ray-v6.2.0-x86.apk"
+    "arm64-v8a": "https://github.com/ling552/Fox-V2Ray/releases/download/v6.3.0/fox_v2ray-v6.3.0-arm64-v8a.apk",
+    "armeabi-v7a": "https://github.com/ling552/Fox-V2Ray/releases/download/v6.3.0/fox_v2ray-v6.3.0-armeabi-v7a.apk",
+    "x86_64": "https://github.com/ling552/Fox-V2Ray/releases/download/v6.3.0/fox_v2ray-v6.3.0-x86_64.apk",
+    "x86": "https://github.com/ling552/Fox-V2Ray/releases/download/v6.3.0/fox_v2ray-v6.3.0-x86.apk"
   },
-  "changelog": "https://github.com/ling552/Re-Magic-V2Ray/releases/tag/v6.2.0"
+  "changelog": "https://github.com/ling552/Fox-V2Ray/releases/tag/v6.3.0"
 }

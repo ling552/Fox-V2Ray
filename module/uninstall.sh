@@ -1,6 +1,6 @@
 #!/system/bin/sh
 #
-# Re Magic V2Ray — module removal teardown.
+# Fox V2Ray — module removal teardown.
 #
 # Runs when the user uninstalls the module (Magisk / KernelSU / APatch all
 # execute this from the module directory before deleting it).

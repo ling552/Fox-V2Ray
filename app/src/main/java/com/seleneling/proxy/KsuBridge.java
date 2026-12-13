@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
 /**
  * JavaScript bridge exposed to the WebUI as {@code window.ksu}.
  *
- * It implements the subset of the KernelSU WebUI API the Re Magic V2Ray UI uses
+ * It implements the subset of the KernelSU WebUI API the Fox V2Ray UI uses
  * (exec, listPackages, getPackagesInfo) with the same signatures and result
  * formats, so webroot code written for the module's KSU WebUI runs unchanged.
  * Everything here runs as root-capable code: the WebView that hosts it must
@@ -725,7 +725,7 @@ final class KsuBridge {
     @JavascriptInterface
     public void writeClipboard(String text) {
         ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
-        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Re Magic V2Ray", text));
+        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Fox V2Ray", text));
     }
 
     // ------------------------------------------------ Always-on VPN (VpnService mode, see AlwaysOn)

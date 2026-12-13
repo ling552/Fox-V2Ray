@@ -1,23 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Re Magic V2Ray</string>
+    <string name="app_name">Fox V2Ray</string>
     <string name="setup_checking_root">正在檢查 Root 權限…</string>
-    <string name="setup_checking_module">正在檢查 Re Magic V2Ray 模組…</string>
+    <string name="setup_checking_module">正在檢查 Fox V2Ray 模組…</string>
     <string name="setup_installing">正在將模組安裝到 /data/adb/modules/magic_v2ray…</string>
     <string name="setup_starting">正在啟動服務…</string>
-    <string name="err_no_root">需要 Root 權限。\n\n請在 Magisk、KernelSU 或 APatch 中授予 Re Magic V2Ray 超級使用者權限，然後點選「重試」。</string>
+    <string name="err_no_root">需要 Root 權限。\n\n請在 Magisk、KernelSU 或 APatch 中授予 Fox V2Ray 超級使用者權限，然後點選「重試」。</string>
     <string name="err_install">無法安裝模組。</string>
     <string name="reboot_hint">模組已更新。請重新啟動裝置以執行新引擎。</string>
     <string name="retry">重試</string>
     <string name="exit">結束</string>
-    <string name="tile_label">Re Magic V2Ray</string>
+    <string name="tile_label">Fox V2Ray</string>
     <string name="tile_on">已開啟</string>
     <string name="tile_off">已關閉</string>
     <string name="tile_busy">處理中…</string>
     <string name="tile_unavailable">無法使用</string>
     <string name="use_nonroot">使用非 Root 模式（VpnService）</string>
-    <string name="welcome_title">歡迎使用 Re Magic V2Ray！</string>
-    <string name="welcome_subtitle">Re Magic V2Ray 提供兩種執行代理的方式，請選擇適合你的一種：</string>
+    <string name="welcome_title">歡迎使用 Fox V2Ray！</string>
+    <string name="welcome_subtitle">Fox V2Ray 提供兩種執行代理的方式，請選擇適合你的一種：</string>
     <string name="welcome_hint">你可以隨時在應用程式設定中切換模式。</string>
     <string name="mode_root_title">Root 模式</string>
     <string name="mode_vpn_title">VPN 模式</string>
@@ -28,7 +28,7 @@
     <string name="feat_background">在背景執行</string>
     <string name="feat_compatible">相容性佳</string>
     <string name="err_no_root_title">需要 Root 權限</string>
-    <string name="err_no_root_body">請在 Magisk、KernelSU 或 APatch 中授予 Re Magic V2Ray 超級使用者權限，然後點選「重試」。</string>
+    <string name="err_no_root_body">請在 Magisk、KernelSU 或 APatch 中授予 Fox V2Ray 超級使用者權限，然後點選「重試」。</string>
     <string name="err_install_title">設定失敗</string>
     <string name="vpn_channel">代理狀態</string>
     <string name="notif_title_on">代理已啟用</string>
@@ -58,7 +58,7 @@
     <string name="ext_unnamed">未命名的連線</string>
     <string name="ext_ended">已中斷外部連線</string>
     <string name="ext_no_session">沒有正在執行的外部連線</string>
-    <string name="ext_prompt_question">允許 %1$s 透過 Re Magic V2Ray 連線？</string>
+    <string name="ext_prompt_question">允許 %1$s 透過 Fox V2Ray 連線？</string>
     <string name="ext_prompt_always">永遠允許</string>
     <string name="ext_prompt_once">僅允許一次</string>
     <string name="ext_prompt_deny">拒絕</string>
@@ -86,7 +86,7 @@
     <string name="ext_prompt_warn_loop">⚠ 此伺服器位於本裝置上。提供它的應用程式必須排除在 VPN 之外，否則它自己的流量會繞回自己。</string>
     <string name="update_channel">應用程式更新</string>
     <string name="update_notif_title">發現新版本</string>
-    <string name="update_notif_text">Re Magic V2Ray %1$s 已發布，點按查看。</string>
+    <string name="update_notif_text">Fox V2Ray %1$s 已發布，點按查看。</string>
 
     <!-- adb pairing screen / notification -->
     <string name="adb_title">adb 配對</string>
@@ -143,5 +143,5 @@
     <string name="terms_agree">我同意</string>
     <string name="terms_read">閱讀全文</string>
     <string name="terms_decline">拒絕</string>
-    <string name="terms_body">使用 Magic V2Ray 即表示您同意以下內容。\n\n1. Magic V2Ray 是免費的開源技術工具，不提供伺服器、代理、VPN 或任何內容。\n\n2. Root 模式會修改系統網路（iptables、路由、TUN、模組檔案），可能導致連線中斷、VoLTE/IMS 或熱點異常、無限重啟或資料遺失。使用風險由您自行承擔，請先備份資料。\n\n3. 伺服器、節點、訂閱與規則檔案均由您自行提供。作者不擁有也不控制它們，不保證其安全性、合法性或隱私性。代理伺服器可能看到或記錄您的流量。未加密的協定可能被他人讀取或竄改。\n\n4. 您應自行遵守適用於您的法律法規，不得將本軟體用於違法用途或損害他人。\n\n5. 作者不審查使用 External API 的應用程式。請僅授權您信任的應用程式。\n\n6. 本軟體依「現狀」（AS IS）提供，不附帶任何形式的保證。不保證匿名性、安全性或能夠存取任何服務。\n\n7. 在法律允許的最大範圍內，作者及貢獻者不對因使用或無法使用本軟體而產生的任何損害負責。\n\n第三方名稱（Xray、V2Ray、Magisk、KernelSU、Cloudflare 等）歸其所有者所有，本專案與其無關聯。授權條款：GPL-3.0。</string>
+    <string name="terms_body">使用 Fox V2Ray 即表示您同意以下內容。\n\n1. Fox V2Ray 是免費的開源技術工具，不提供伺服器、代理、VPN 或任何內容。\n\n2. Root 模式會修改系統網路（iptables、路由、TUN、模組檔案），可能導致連線中斷、VoLTE/IMS 或熱點異常、無限重啟或資料遺失。使用風險由您自行承擔，請先備份資料。\n\n3. 伺服器、節點、訂閱與規則檔案均由您自行提供。作者不擁有也不控制它們，不保證其安全性、合法性或隱私性。代理伺服器可能看到或記錄您的流量。未加密的協定可能被他人讀取或竄改。\n\n4. 您應自行遵守適用於您的法律法規，不得將本軟體用於違法用途或損害他人。\n\n5. 作者不審查使用 External API 的應用程式。請僅授權您信任的應用程式。\n\n6. 本軟體依「現狀」（AS IS）提供，不附帶任何形式的保證。不保證匿名性、安全性或能夠存取任何服務。\n\n7. 在法律允許的最大範圍內，作者及貢獻者不對因使用或無法使用本軟體而產生的任何損害負責。\n\n第三方名稱（Xray、V2Ray、Magisk、KernelSU、Cloudflare 等）歸其所有者所有，本專案與其無關聯。授權條款：GPL-3.0。</string>
 </resources>

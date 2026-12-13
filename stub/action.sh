@@ -1,9 +1,9 @@
 #!/system/bin/sh
 #
-# Magic V2Ray — installer stub, manager "Action" button.
+# Fox V2Ray — installer stub, manager "Action" button.
 #
 # This zip is only a catalog entry: it carries module.prop and this script.
-# Tapping Action downloads the Magic V2Ray APK of the same version from the
+# Tapping Action downloads the Fox V2Ray APK of the same version from the
 # GitHub release, checks its SHA-256 (pinned when the stub was built), installs
 # it and opens it. On first launch the app installs the real module
 # (service.sh, xray, ...) over this stub in /data/adb/modules/magic_v2ray.
@@ -33,7 +33,7 @@ installed_code() {
 }
 
 launch() {
-    echo "Starting Magic V2Ray..."
+    echo "Starting Fox V2Ray..."
     if ! am start --user 0 -n "$PKG/.MainActivity" >/dev/null 2>&1; then
         # Fallback: let the package manager resolve the launcher activity.
         monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 \
@@ -117,7 +117,7 @@ if [ "$(sha256_of "$TMPAPK")" != "$SHA" ]; then
 fi
 
 chmod 644 "$TMPAPK"
-echo "Installing Magic V2Ray app..."
+echo "Installing Fox V2Ray app..."
 PMOUT="$(pm install -r "$TMPAPK" 2>&1)"
 case "$PMOUT" in
     *Success*) echo "App installed." ;;

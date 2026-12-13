@@ -7,7 +7,7 @@
 //   config.txt    the active node's URI payload, UUIDs / passwords replaced with xxxxx
 // and hands them to the APK host (ksu.exportLogs -> LogExporter.java), which adds app.log,
 // xray.log, config.json, deviceinfo.txt, network.txt, ... and saves one zip to
-// Download/MagicV2Ray.
+// Download/FoxV2Ray.
 (function () {
     'use strict';
     var $ = function (id) { return document.getElementById(id); };
@@ -214,7 +214,7 @@
         var theme = (window.MVTheme && MVTheme.get && MVTheme.get()) || {};
         var verEl = $('about-version');
 
-        L.push('Re Magic V2Ray - settings snapshot');
+        L.push('Fox V2Ray - settings snapshot');
         L.push('Generated: ' + new Date().toString());
         L.push('Labels are in English; values are what the UI shows now (unsaved edits included).');
         L.push('');
@@ -298,7 +298,7 @@
 
     function buildConfigText(sess) {
         var L = [];
-        L.push('Re Magic V2Ray - active config');
+        L.push('Fox V2Ray - active config');
         L.push('UUIDs, passwords and keys are replaced with ' + MASK + '.');
         L.push('');
         var uris = [], title = '';

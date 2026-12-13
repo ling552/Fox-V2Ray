@@ -1,4 +1,4 @@
-/* Magic V2Ray service entry point: boot sequencer (service.sh sections 1 and 9).
+/* Fox V2Ray service entry point: boot sequencer (service.sh sections 1 and 9).
  * Applet of xhuskydg_helper:  xhuskydg_helper service -m $MODDIR [-f]
  * main.cpp calls run_service() with argv[0] = "service". */
 #include "service.h"

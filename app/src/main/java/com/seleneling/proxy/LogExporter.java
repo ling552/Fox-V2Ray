@@ -54,7 +54,7 @@ import java.util.zip.ZipOutputStream;
  *   network.txt      interfaces, policy routing, iptables, processes
  *
  * Anything that looks like a UUID is replaced with "xxxxx" in every file. The zip is
- * saved to Download/MagicV2Ray (MediaStore, no permission needed on Android 10+); older
+ * saved to Download/FoxV2Ray (MediaStore, no permission needed on Android 10+); older
  * versions fall back to the system "save as" dialog (see MainActivity.saveZipFile).
  */
 final class LogExporter {
@@ -67,7 +67,7 @@ final class LogExporter {
     private static final int XRAY_LOG_LINES = 100000;
     private static final int MAX_TEXT_CHARS = 6 * 1024 * 1024;
     private static final int HOSTS_KEPT = 50;
-    private static final String SAVE_DIR = "MagicV2Ray";
+    private static final String SAVE_DIR = "FoxV2Ray";
 
     private static final Pattern UUID_RE = Pattern.compile(
             "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
@@ -140,7 +140,7 @@ final class LogExporter {
             }
         }
         String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-        File zip = new File(dir, "MagicV2Ray_logs_" + stamp + ".zip");
+        File zip = new File(dir, "FoxV2Ray_logs_" + stamp + ".zip");
         long now = System.currentTimeMillis();
         try (ZipOutputStream z = new ZipOutputStream(new FileOutputStream(zip))) {
             for (Map.Entry<String, String> e : entries.entrySet()) {
@@ -292,7 +292,7 @@ final class LogExporter {
     private static String sessionInfo(Context c, String dir) {
         JSONObject st = ExternalSession.state(c);
         StringBuilder sb = new StringBuilder();
-        sb.append("Re Magic V2Ray - external session (config.json is the session's config, not the user's own)\n");
+        sb.append("Fox V2Ray - external session (config.json is the session's config, not the user's own)\n");
         line(sb, "App", st.optString("callerLabel", "(unknown)") + " [" + st.optString("caller", "") + "]");
         line(sb, "Session name", st.optString("name", ""));
         line(sb, "Sections overridden", String.valueOf(st.optJSONArray("sections")));
@@ -306,7 +306,7 @@ final class LogExporter {
 
     private static String deviceInfo(Context c, boolean nonRoot, String datadir, String moddir) {
         StringBuilder sb = new StringBuilder();
-        sb.append("Re Magic V2Ray - device info\n");
+        sb.append("Fox V2Ray - device info\n");
         sb.append("Generated: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(new Date()))
                 .append(" (").append(TimeZone.getDefault().getID()).append(")\n\n");
 
@@ -477,7 +477,7 @@ final class LogExporter {
     // ------------------------------------------------------------------ saving
 
     /**
-     * Saves the zip to Download/MagicV2Ray. Returns the user-visible path, or null on
+     * Saves the zip to Download/FoxV2Ray. Returns the user-visible path, or null on
      * Android 9 and older (no scoped storage: the caller opens the save dialog instead).
      */
     static String saveToDownloads(Context c, File zip) throws IOException {

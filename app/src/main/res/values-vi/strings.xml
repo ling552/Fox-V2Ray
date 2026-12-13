@@ -1,23 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Re Magic V2Ray</string>
+    <string name="app_name">Fox V2Ray</string>
     <string name="setup_checking_root">Đang kiểm tra quyền root…</string>
-    <string name="setup_checking_module">Đang kiểm tra module Re Magic V2Ray…</string>
+    <string name="setup_checking_module">Đang kiểm tra module Fox V2Ray…</string>
     <string name="setup_installing">Đang cài module vào /data/adb/modules/magic_v2ray…</string>
     <string name="setup_starting">Đang khởi động dịch vụ…</string>
-    <string name="err_no_root">Cần quyền root.\n\nHãy cấp quyền superuser cho Re Magic V2Ray trong Magisk, KernelSU hoặc APatch rồi nhấn Thử lại.</string>
+    <string name="err_no_root">Cần quyền root.\n\nHãy cấp quyền superuser cho Fox V2Ray trong Magisk, KernelSU hoặc APatch rồi nhấn Thử lại.</string>
     <string name="err_install">Không cài được module.</string>
     <string name="reboot_hint">Module đã được cập nhật. Khởi động lại máy để chạy engine mới.</string>
     <string name="retry">Thử lại</string>
     <string name="exit">Thoát</string>
-    <string name="tile_label">Re Magic V2Ray</string>
+    <string name="tile_label">Fox V2Ray</string>
     <string name="tile_on">Bật</string>
     <string name="tile_off">Tắt</string>
     <string name="tile_busy">Đang xử lý…</string>
     <string name="tile_unavailable">Không khả dụng</string>
     <string name="use_nonroot">Dùng chế độ non-root (VpnService)</string>
-    <string name="welcome_title">Chào mừng đến với Re Magic V2Ray!</string>
-    <string name="welcome_subtitle">Re Magic V2Ray cung cấp hai phương pháp chạy proxy. Hãy chọn phương pháp phù hợp với bạn:</string>
+    <string name="welcome_title">Chào mừng đến với Fox V2Ray!</string>
+    <string name="welcome_subtitle">Fox V2Ray cung cấp hai phương pháp chạy proxy. Hãy chọn phương pháp phù hợp với bạn:</string>
     <string name="welcome_hint">Bạn có thể đổi chế độ bất cứ lúc nào trong phần cài đặt của ứng dụng.</string>
     <string name="mode_root_title">Chế độ root</string>
     <string name="mode_vpn_title">Chế độ VPN</string>
@@ -28,7 +28,7 @@
     <string name="feat_background">Chạy nền</string>
     <string name="feat_compatible">Tương thích</string>
     <string name="err_no_root_title">Cần quyền root</string>
-    <string name="err_no_root_body">Hãy cấp quyền superuser cho Re Magic V2Ray trong Magisk, KernelSU hoặc APatch rồi nhấn Thử lại.</string>
+    <string name="err_no_root_body">Hãy cấp quyền superuser cho Fox V2Ray trong Magisk, KernelSU hoặc APatch rồi nhấn Thử lại.</string>
     <string name="err_install_title">Cài đặt thất bại</string>
     <string name="vpn_channel">Trạng thái proxy</string>
     <string name="notif_title_on">Proxy đang hoạt động</string>
@@ -58,7 +58,7 @@
     <string name="ext_unnamed">một kết nối chưa đặt tên</string>
     <string name="ext_ended">Đã ngắt kết nối ngoài</string>
     <string name="ext_no_session">Không có kết nối ngoài nào đang chạy</string>
-    <string name="ext_prompt_question">Cho phép %1$s kết nối qua Re Magic V2Ray?</string>
+    <string name="ext_prompt_question">Cho phép %1$s kết nối qua Fox V2Ray?</string>
     <string name="ext_prompt_always">Cho phép mọi lúc</string>
     <string name="ext_prompt_once">Cho phép một lần</string>
     <string name="ext_prompt_deny">Từ chối</string>
@@ -96,7 +96,7 @@
     <string name="ext_ov_selected_node">Giữ nguyên node bạn đang chọn</string>
     <string name="update_channel">Cập nhật ứng dụng</string>
     <string name="update_notif_title">Có bản cập nhật mới</string>
-    <string name="update_notif_text">Re Magic V2Ray %1$s đã có. Nhấn để xem.</string>
+    <string name="update_notif_text">Fox V2Ray %1$s đã có. Nhấn để xem.</string>
 
     <!-- adb pairing screen / notification -->
     <string name="adb_title">Ghép nối adb</string>
@@ -153,5 +153,5 @@
     <string name="terms_agree">Tôi đồng ý</string>
     <string name="terms_read">Đọc toàn văn</string>
     <string name="terms_decline">Từ chối</string>
-    <string name="terms_body">Khi sử dụng Magic V2Ray, bạn đồng ý với các điều sau.\n\n1. Magic V2Ray là công cụ kỹ thuật mã nguồn mở, miễn phí. Phần mềm không cung cấp máy chủ, proxy, VPN hay bất kỳ nội dung nào.\n\n2. Chế độ root can thiệp vào mạng hệ thống (iptables, định tuyến, TUN, tệp module). Điều này có thể gây mất kết nối, lỗi VoLTE/IMS hoặc hotspot, bootloop hay mất dữ liệu. Bạn tự chịu rủi ro; hãy sao lưu dữ liệu trước.\n\n3. Bạn tự cung cấp máy chủ, node, subscription và tệp luật. Tác giả không sở hữu hay kiểm soát chúng, không bảo đảm về độ an toàn, tính hợp pháp hay quyền riêng tư. Máy chủ proxy có thể thấy hoặc ghi lại lưu lượng của bạn. Giao thức không mã hóa có thể bị người khác đọc hoặc sửa.\n\n4. Bạn tự chịu trách nhiệm tuân thủ pháp luật áp dụng với mình. Không dùng phần mềm cho mục đích bất hợp pháp hoặc gây hại cho người khác.\n\n5. Tác giả không kiểm duyệt các ứng dụng dùng External API. Chỉ cấp quyền cho ứng dụng bạn tin tưởng.\n\n6. Phần mềm được cung cấp \"NGUYÊN TRẠNG\" (AS IS), không kèm bất kỳ bảo đảm nào. Không đảm bảo ẩn danh, bảo mật hay truy cập được một dịch vụ nào đó.\n\n7. Trong phạm vi tối đa pháp luật cho phép, tác giả và người đóng góp không chịu trách nhiệm về bất kỳ thiệt hại nào phát sinh từ việc sử dụng hoặc không thể sử dụng phần mềm.\n\nTên bên thứ ba (Xray, V2Ray, Magisk, KernelSU, Cloudflare, ...) thuộc về chủ sở hữu của chúng; dự án không liên kết với họ. Giấy phép GPL-3.0.</string>
+    <string name="terms_body">Khi sử dụng Fox V2Ray, bạn đồng ý với các điều sau.\n\n1. Fox V2Ray là công cụ kỹ thuật mã nguồn mở, miễn phí. Phần mềm không cung cấp máy chủ, proxy, VPN hay bất kỳ nội dung nào.\n\n2. Chế độ root can thiệp vào mạng hệ thống (iptables, định tuyến, TUN, tệp module). Điều này có thể gây mất kết nối, lỗi VoLTE/IMS hoặc hotspot, bootloop hay mất dữ liệu. Bạn tự chịu rủi ro; hãy sao lưu dữ liệu trước.\n\n3. Bạn tự cung cấp máy chủ, node, subscription và tệp luật. Tác giả không sở hữu hay kiểm soát chúng, không bảo đảm về độ an toàn, tính hợp pháp hay quyền riêng tư. Máy chủ proxy có thể thấy hoặc ghi lại lưu lượng của bạn. Giao thức không mã hóa có thể bị người khác đọc hoặc sửa.\n\n4. Bạn tự chịu trách nhiệm tuân thủ pháp luật áp dụng với mình. Không dùng phần mềm cho mục đích bất hợp pháp hoặc gây hại cho người khác.\n\n5. Tác giả không kiểm duyệt các ứng dụng dùng External API. Chỉ cấp quyền cho ứng dụng bạn tin tưởng.\n\n6. Phần mềm được cung cấp \"NGUYÊN TRẠNG\" (AS IS), không kèm bất kỳ bảo đảm nào. Không đảm bảo ẩn danh, bảo mật hay truy cập được một dịch vụ nào đó.\n\n7. Trong phạm vi tối đa pháp luật cho phép, tác giả và người đóng góp không chịu trách nhiệm về bất kỳ thiệt hại nào phát sinh từ việc sử dụng hoặc không thể sử dụng phần mềm.\n\nTên bên thứ ba (Xray, V2Ray, Magisk, KernelSU, Cloudflare, ...) thuộc về chủ sở hữu của chúng; dự án không liên kết với họ. Giấy phép GPL-3.0.</string>
 </resources>

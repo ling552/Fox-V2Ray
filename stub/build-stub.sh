@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Builds the Magic V2Ray installer stub zip: module.prop + action.sh only.
+# Builds the Fox V2Ray installer stub zip: module.prop + action.sh only.
 #
 # Run it AFTER build.sh, when dist/ already holds the release APKs
 # (<id>-<version>-arm64-v8a.apk and <id>-<version>-x86_64.apk). The SHA-256 of
@@ -9,7 +9,7 @@
 #
 #   stub/build-stub.sh [dist-dir]       -> dist/<id>-<version>-stub.zip
 #
-# Env: GITHUB_REPOSITORY (default ling552/Re-Magic-V2Ray), MODULE_PROP
+# Env: GITHUB_REPOSITORY (default ling552/Fox-V2Ray), MODULE_PROP
 # (default module/module.prop), TAG (default: first word of version=, like the
 # release job in ci.yml).
 
@@ -17,13 +17,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 DIST="${1:-dist}"
-REPO="${GITHUB_REPOSITORY:-ling552/Re-Magic-V2Ray}"
+REPO="${GITHUB_REPOSITORY:-ling552/Fox-V2Ray}"
 PROP="${MODULE_PROP:-module/module.prop}"
 METAINF="${MODULE_METAINF:-module/META-INF}"
 
 prop() { sed -n "s/^$1=//p" "$PROP" | head -n 1 | tr -d '\r'; }
 
 MODID="$(prop id)"
+ARTIFACT="$(prop artifact)"; ARTIFACT="${ARTIFACT:-$MODID}"
 VERSION_LINE="$(prop version)"
 VERSION_CODE="$(prop versionCode)"
 # Same derivations as build.sh (file names) and ci.yml (release tag).
@@ -40,10 +41,10 @@ case "$REPO" in
     *) echo "!! GITHUB_REPOSITORY must look like owner/name" >&2; exit 1 ;;
 esac
 
-ARM64="$DIST/${MODID}-${VERSION}-arm64-v8a.apk"
-X64="$DIST/${MODID}-${VERSION}-x86_64.apk"
-ARM32="$DIST/${MODID}-${VERSION}-armeabi-v7a.apk"
-X86="$DIST/${MODID}-${VERSION}-x86.apk"
+ARM64="$DIST/${ARTIFACT}-${VERSION}-arm64-v8a.apk"
+X64="$DIST/${ARTIFACT}-${VERSION}-x86_64.apk"
+ARM32="$DIST/${ARTIFACT}-${VERSION}-armeabi-v7a.apk"
+X86="$DIST/${ARTIFACT}-${VERSION}-x86.apk"
 for f in "$ARM64" "$X64" "$ARM32" "$X86"; do
     [ -s "$f" ] || { echo "!! missing $f (run build.sh first)" >&2; exit 1; }
 done
@@ -74,13 +75,13 @@ chmod 755 "$STAGE/action.sh"
 # Same module.prop as the real module (id, version, versionCode, ...); only the
 # description tells users what this entry is.
 tr -d '\r' < "$PROP" \
-    | sed 's|^description=.*|description=Installer stub: tap Action to download and install the Magic V2Ray app, which then installs the module.|' \
+    | sed 's|^description=.*|description=Installer stub: tap Action to download and install the Fox V2Ray app, which then installs the module.|' \
     > "$STAGE/module.prop"
 
 cp -rf "$METAINF" "$STAGE/META-INF"
 
 mkdir -p "$DIST"
-OUT="$(cd "$DIST" && pwd)/${MODID}-${VERSION}-stub.zip"
+OUT="$(cd "$DIST" && pwd)/${ARTIFACT}-${VERSION}-stub.zip"
 rm -f "$OUT"
 (cd "$STAGE" && zip -X -q -r "$OUT" module.prop action.sh 'META-INF/')
 

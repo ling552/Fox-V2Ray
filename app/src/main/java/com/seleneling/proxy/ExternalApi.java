@@ -168,7 +168,7 @@ final class ExternalApi {
         Context app = c.getApplicationContext();
         try {
             return new JSONObject()
-                    .put("app", "Re Magic V2Ray")
+                    .put("app", "Fox V2Ray")
                     .put("package", app.getPackageName())
                     .put("versionName", versionName(app))
                     .put("versionCode", versionCode(app))

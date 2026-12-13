@@ -50,9 +50,9 @@ import java.util.concurrent.TimeUnit;
 final class UpdateChecker {
 
     /** Stable builds. */
-    static final String UPDATE_URL = "https://raw.githubusercontent.com/ling552/Re-Magic-V2Ray/refs/heads/main/update.json";
+    static final String UPDATE_URL = "https://raw.githubusercontent.com/ling552/Fox-V2Ray/refs/heads/main/update.json";
     /** Alpha builds (versionName "x-alpha-build-<hash>", stamped by CI on the alpha branch only). */
-    static final String ALPHA_UPDATE_URL = "https://raw.githubusercontent.com/ling552/Re-Magic-V2Ray/refs/heads/main/update.json";
+    static final String ALPHA_UPDATE_URL = "https://raw.githubusercontent.com/ling552/Fox-V2Ray/refs/heads/main/update.json";
     private static final String ALPHA_PREFIX = "x-alpha-build-";
 
     /**

@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Re Magic V2Ray</string>
+    <string name="app_name">Fox V2Ray</string>
     <string name="setup_checking_root">Checking root access…</string>
-    <string name="setup_checking_module">Checking the Re Magic V2Ray module…</string>
+    <string name="setup_checking_module">Checking the Fox V2Ray module…</string>
     <string name="setup_installing">Installing the module to /data/adb/modules/magic_v2ray…</string>
     <string name="setup_starting">Starting the service…</string>
-    <string name="err_no_root">Root access is required.\n\nGrant superuser permission to Re Magic V2Ray in Magisk, KernelSU or APatch, then tap Retry.</string>
+    <string name="err_no_root">Root access is required.\n\nGrant superuser permission to Fox V2Ray in Magisk, KernelSU or APatch, then tap Retry.</string>
     <string name="err_install">Could not install the module.</string>
     <string name="err_module_missing_title">Module not installed</string>
     <string name="err_module_missing">Root mode runs only the module your root manager flashed. Flash the .apk renamed to .zip in Magisk / KernelSU / APatch, then reboot.\n\nThe app no longer installs the module itself, so a missing module cannot be repaired from here.</string>
@@ -14,14 +14,14 @@
     <string name="reboot_hint">Module updated. Reboot to run the new engine.</string>
     <string name="retry">Retry</string>
     <string name="exit">Exit</string>
-    <string name="tile_label">Re Magic V2Ray</string>
+    <string name="tile_label">Fox V2Ray</string>
     <string name="tile_on">On</string>
     <string name="tile_off">Off</string>
     <string name="tile_busy">Working…</string>
     <string name="tile_unavailable">Unavailable</string>
     <string name="use_nonroot">Use non-root mode (VpnService)</string>
-    <string name="welcome_title">Welcome to Re Magic V2Ray!</string>
-    <string name="welcome_subtitle">Re Magic V2Ray offers two ways to run the proxy. Pick the one that suits you:</string>
+    <string name="welcome_title">Welcome to Fox V2Ray!</string>
+    <string name="welcome_subtitle">Fox V2Ray offers two ways to run the proxy. Pick the one that suits you:</string>
     <string name="welcome_hint">You can switch mode at any time in the app settings.</string>
     <string name="mode_root_title">Root mode</string>
     <string name="mode_vpn_title">VPN mode</string>
@@ -32,7 +32,7 @@
     <string name="feat_background">Runs in the background</string>
     <string name="feat_compatible">Compatible</string>
     <string name="err_no_root_title">Root access required</string>
-    <string name="err_no_root_body">Grant superuser permission to Re Magic V2Ray in Magisk, KernelSU or APatch, then tap Retry.</string>
+    <string name="err_no_root_body">Grant superuser permission to Fox V2Ray in Magisk, KernelSU or APatch, then tap Retry.</string>
     <string name="err_install_title">Setup failed</string>
     <string name="vpn_channel">Proxy status</string>
     <string name="notif_title_on">Proxy is active</string>
@@ -62,7 +62,7 @@
     <string name="ext_unnamed">an unnamed connection</string>
     <string name="ext_ended">External connection ended</string>
     <string name="ext_no_session">No external connection is running</string>
-    <string name="ext_prompt_question">Allow %1$s to connect through Re Magic V2Ray?</string>
+    <string name="ext_prompt_question">Allow %1$s to connect through Fox V2Ray?</string>
     <string name="ext_prompt_always">Always allow</string>
     <string name="ext_prompt_once">Allow once</string>
     <string name="ext_prompt_deny">Deny</string>
@@ -100,7 +100,7 @@
     <string name="ext_ov_selected_node">Your selected node is kept</string>
     <string name="update_channel">App updates</string>
     <string name="update_notif_title">Update available</string>
-    <string name="update_notif_text">Re Magic V2Ray %1$s is available. Tap to view.</string>
+    <string name="update_notif_text">Fox V2Ray %1$s is available. Tap to view.</string>
 
     <!-- adb pairing screen / notification -->
     <string name="adb_title">adb pairing</string>
@@ -157,5 +157,5 @@
     <string name="terms_agree">I agree</string>
     <string name="terms_read">Read full terms</string>
     <string name="terms_decline">Decline</string>
-    <string name="terms_body">By using Magic V2Ray you agree to the following.\n\n1. Magic V2Ray is a free, open-source technical tool. It does not provide servers, proxies, VPN or any content.\n\n2. Root mode changes system networking (iptables, routing, TUN, module files). This can cause loss of connectivity, VoLTE/IMS or hotspot problems, bootloops or data loss. You use it at your own risk; back up your data first.\n\n3. You supply the servers, nodes, subscriptions and rule files. The author does not own or control them and cannot vouch for their safety, legality or privacy. A proxy server can see or log your traffic. Plain (unencrypted) protocols can be read or altered by others.\n\n4. You are solely responsible for complying with the laws that apply to you. Do not use this software for anything unlawful or to harm others.\n\n5. Apps that use the External API are not reviewed by the author. Only allow apps you trust.\n\n6. The software is provided \"AS IS\", without warranty of any kind. It does not guarantee anonymity, security or access to any service.\n\n7. To the maximum extent permitted by law, the author and contributors are not liable for any damage arising from the use of, or inability to use, this software.\n\nThird-party names (Xray, V2Ray, Magisk, KernelSU, Cloudflare, ...) belong to their owners; this project is not affiliated with them. Licensed under GPL-3.0.</string>
+    <string name="terms_body">By using Fox V2Ray you agree to the following.\n\n1. Fox V2Ray is a free, open-source technical tool. It does not provide servers, proxies, VPN or any content.\n\n2. Root mode changes system networking (iptables, routing, TUN, module files). This can cause loss of connectivity, VoLTE/IMS or hotspot problems, bootloops or data loss. You use it at your own risk; back up your data first.\n\n3. You supply the servers, nodes, subscriptions and rule files. The author does not own or control them and cannot vouch for their safety, legality or privacy. A proxy server can see or log your traffic. Plain (unencrypted) protocols can be read or altered by others.\n\n4. You are solely responsible for complying with the laws that apply to you. Do not use this software for anything unlawful or to harm others.\n\n5. Apps that use the External API are not reviewed by the author. Only allow apps you trust.\n\n6. The software is provided \"AS IS\", without warranty of any kind. It does not guarantee anonymity, security or access to any service.\n\n7. To the maximum extent permitted by law, the author and contributors are not liable for any damage arising from the use of, or inability to use, this software.\n\nThird-party names (Xray, V2Ray, Magisk, KernelSU, Cloudflare, ...) belong to their owners; this project is not affiliated with them. Licensed under GPL-3.0.</string>
 </resources>

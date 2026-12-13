@@ -61,7 +61,7 @@ import java.util.regex.Pattern;
  *
  * Shell may do all of that (MANAGE_TEST_NETWORKS, TETHER_PRIVILEGED) but may not configure
  * routing itself, so the packets that arrive on the TUN need a userspace TCP/IP stack.
- * Shizzi ships a Go/gVisor one; Magic V2Ray already carries one, Xray's own `tun` inbound, so
+ * Shizzi ships a Go/gVisor one; Fox V2Ray already carries one, Xray's own `tun` inbound, so
  * this class only hands the TUN fd to the app (getTunFd) and the app feeds it to a small xray
  * "bridge" process that forwards into the main engine.
  *

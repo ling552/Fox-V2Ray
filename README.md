@@ -1,8 +1,8 @@
-# Re Magic V2Ray
+# Fox V2Ray
 
 A community rewrite of **Magic V2Ray**, a system-level transparent proxy manager for rooted Android, built on [Xray-core](https://github.com/XTLS/Xray-core).
 
-Re Magic V2Ray keeps the root daemon / Netfilter routing engine and the VpnService mode, and rebuilds the app around a modern Android interface: bottom navigation, Material 3 Expressive surfaces, Monet wallpaper colors, liquid-glass panels and predictive back.
+Fox V2Ray keeps the root daemon / Netfilter routing engine and the VpnService mode, and rebuilds the app around a modern Android interface: bottom navigation, Material 3 Expressive surfaces, Monet wallpaper colors, liquid-glass panels and predictive back.
 
 ## Features
 
@@ -15,7 +15,7 @@ Re Magic V2Ray keeps the root daemon / Netfilter routing engine and the VpnServi
 
 ## Install
 
-Build the APK from source (see below). Tagged source snapshots are published on [Releases](https://github.com/ling552/Re-Magic-V2Ray/releases).
+Build the APK from source (see below). Tagged source snapshots are published on [Releases](https://github.com/ling552/Fox-V2Ray/releases).
 
 The APK also doubles as a flashable module zip: rename `.apk` to `.zip` and flash it in Magisk, KernelSU or APatch.
 
@@ -40,7 +40,7 @@ Signing uses `MV_KEYSTORE`, `MV_KEYSTORE_PASSWORD`, `MV_KEY_ALIAS` and `MV_KEY_P
 
 ## Credits
 
-Re Magic V2Ray is based on **Magic V2Ray**, originally created by **HuskyDG** ([@vincentng295](https://github.com/vincentng295)). Thank you to the original author and to the Xray-core, openxtun, curl-android, libsu, Shizuku and libadb projects.
+Fox V2Ray is based on **Magic V2Ray**, originally created by **HuskyDG** ([@vincentng295](https://github.com/vincentng295)). Thank you to the original author and to the Xray-core, openxtun, curl-android, libsu, Shizuku and libadb projects.
 
 ## License
 

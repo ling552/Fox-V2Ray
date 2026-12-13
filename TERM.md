@@ -4,7 +4,7 @@
 
 ## English
 
-1. **Acceptance.** By installing or using Magic V2Ray ("the Software") you agree to these terms. If you do not agree, uninstall and stop using it.
+1. **Acceptance.** By installing or using Fox V2Ray ("the Software") you agree to these terms. If you do not agree, uninstall and stop using it.
 2. **What it is.** A free, open-source technical tool (Magisk/KernelSU module and Android app built around Xray-core) for managing a transparent proxy. It provides no servers, proxy/VPN service or content.
 3. **System risks.** Root mode modifies system networking (iptables/ip6tables, policy routing, TUN interfaces, module files). It may cause loss of connectivity, VoLTE/IMS or hotspot problems, bootloops, data loss, loss of warranty, or conflicts with other apps/ROMs. You use it entirely at your own risk. Back up your data first.
 4. **Lawful use.** You are solely responsible for complying with the laws that apply to you. Do not use the Software to break the law, gain unauthorised access, attack systems, defraud, or infringe privacy or intellectual-property rights. The author does not encourage and is not responsible for such use.
@@ -21,7 +21,7 @@
 
 ## Tiếng Việt
 
-1. **Chấp nhận.** Cài đặt hoặc sử dụng Magic V2Ray ("Phần mềm") nghĩa là bạn đồng ý các điều khoản này. Nếu không đồng ý, hãy gỡ cài đặt và ngừng sử dụng.
+1. **Chấp nhận.** Cài đặt hoặc sử dụng Fox V2Ray ("Phần mềm") nghĩa là bạn đồng ý các điều khoản này. Nếu không đồng ý, hãy gỡ cài đặt và ngừng sử dụng.
 2. **Phần mềm là gì.** Công cụ kỹ thuật mã nguồn mở, miễn phí (module Magisk/KernelSU và ứng dụng Android xây trên Xray-core) để quản lý proxy trong suốt. Không cung cấp máy chủ, dịch vụ proxy/VPN hay nội dung.
 3. **Rủi ro hệ thống.** Chế độ root can thiệp vào mạng hệ thống (iptables/ip6tables, định tuyến, TUN, tệp module). Có thể gây mất kết nối, lỗi VoLTE/IMS hoặc hotspot, bootloop, mất dữ liệu, mất bảo hành hoặc xung đột với ứng dụng/ROM khác. Bạn hoàn toàn tự chịu rủi ro. Hãy sao lưu dữ liệu trước.
 4. **Sử dụng hợp pháp.** Bạn tự chịu trách nhiệm tuân thủ pháp luật áp dụng với mình. Không dùng Phần mềm để vi phạm pháp luật, truy cập trái phép, tấn công hệ thống, lừa đảo, hoặc xâm phạm quyền riêng tư/sở hữu trí tuệ. Tác giả không khuyến khích và không chịu trách nhiệm về việc đó.

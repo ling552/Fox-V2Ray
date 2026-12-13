@@ -53,7 +53,7 @@ static bool parse_entry(const char *e, char *pkg, size_t cap, int *user)
     return true;
 }
 
-/* The Magic V2Ray app itself is always bypassed while Exclude apps is on, whether
+/* The Fox V2Ray app itself is always bypassed while Exclude apps is on, whether
  * or not the user listed it: its own traffic (UI, update checks, helper calls)
  * must never be looped through the tunnel it controls. */
 #define SELF_PKG "com.seleneling.proxy"
@@ -357,7 +357,7 @@ static void monitor_main(int stop_fd)
 void apps_monitor_stop(void) { worker_stop(&g_mon); }
 
 /* Always runs while the engine does: besides keeping the Exclude apps rules current (only when that is on) it
- * has to notice the Magic V2Ray app's uid, which gets access to the proxy inbound. */
+ * has to notice the Fox V2Ray app's uid, which gets access to the proxy inbound. */
 void apps_monitor_start(void)
 {
     apps_monitor_stop();

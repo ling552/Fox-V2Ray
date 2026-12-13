@@ -9,7 +9,7 @@ import android.content.SharedPreferences;
  */
 final class Terms {
     static final int VERSION = 1;
-    static final String URL = "https://github.com/ling552/Re-Magic-V2Ray/blob/main/TERM.md";
+    static final String URL = "https://github.com/ling552/Fox-V2Ray/blob/main/TERM.md";
     private static final String FILE = "terms";
     private static final String K_VERSION = "accepted_version";
 

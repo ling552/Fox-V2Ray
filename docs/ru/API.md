@@ -1,4 +1,4 @@
-# Re Magic V2Ray API
+# Fox V2Ray API
 
 [English](../API.md) | [Tiếng Việt](../vi/API.md) | [Русский](./API.md) | [简体中文](../zh-CN/API.md) | [繁體中文（台灣）](../zh-TW/API.md) | [繁體中文（香港）](../zh-HK/API.md)
 
@@ -8,7 +8,7 @@
 
 ## Deep Link для провайдеров
 
-Re Magic V2Ray регистрирует схемы `magicv2ray://` и `v2rayng://`. Продавцы VPN могут размещать такие ссылки на своём сайте или в сообщениях бота, чтобы клиенты могли настроить всё одним нажатием. Ссылки, открытые за пределами приложения, перед добавлением чего-либо запрашивают подтверждение пользователя; напрямую импортирует только ссылка «Синхронизация» внутри собственного мини-браузера провайдера.
+Fox V2Ray регистрирует схемы `magicv2ray://` и `v2rayng://`. Продавцы VPN могут размещать такие ссылки на своём сайте или в сообщениях бота, чтобы клиенты могли настроить всё одним нажатием. Ссылки, открытые за пределами приложения, перед добавлением чего-либо запрашивают подтверждение пользователя; напрямую импортирует только ссылка «Синхронизация» внутри собственного мини-браузера провайдера.
 
 ### Добавление самого провайдера: `magicv2ray://add-provider`
 
@@ -55,7 +55,7 @@ magicv2ray://install-sub?url=https%3A%2F%2Fexample.com%2Fsub%2Ftoken
 ### Пример кода для сайта провайдера
 
 ```html
-<a href="magicv2ray://add-provider?url=example.com&remark=My%20VPN">Добавить в Re Magic V2Ray</a>
+<a href="magicv2ray://add-provider?url=example.com&remark=My%20VPN">Добавить в Fox V2Ray</a>
 
 <script>
   const sub = 'https://example.com/sub/USER_TOKEN';
@@ -69,7 +69,7 @@ magicv2ray://install-sub?url=https%3A%2F%2Fexample.com%2Fsub%2Ftoken
 
 ## Подключение из других приложений и сайтов
 
-Любое приложение или сайт может попросить Re Magic V2Ray на время направить трафик через указанный сервер. Этот сервер **временный**: ваши собственные узлы не затрагиваются, а после завершения соединения возвращается ранее выбранный вами узел (и запускается снова, если до этого работал).
+Любое приложение или сайт может попросить Fox V2Ray на время направить трафик через указанный сервер. Этот сервер **временный**: ваши собственные узлы не затрагиваются, а после завершения соединения возвращается ранее выбранный вами узел (и запускается снова, если до этого работал).
 
 | Способ | Формат |
 |---|---|
@@ -107,7 +107,7 @@ sendOrderedBroadcast(i, null, new BroadcastReceiver() {
 Android 11+: добавьте `<queries><package android:name="com.seleneling.proxy"/></queries>` в манифест вызывающего приложения.
 
 ```json
-{ "app": "Re Magic V2Ray", "package": "com.seleneling.proxy", "versionName": "v2.5-alpha", "versionCode": 192, "mode": "root",
+{ "app": "Fox V2Ray", "package": "com.seleneling.proxy", "versionName": "v2.5-alpha", "versionCode": 192, "mode": "root",
   "api": { "level": 4,
            "actions": ["com.seleneling.proxy.action.CONNECT", "...DISCONNECT", "...GET_INFO"],
            "schemes": ["magicv2ray://connect", "magicv2ray://disconnect"],
@@ -122,7 +122,7 @@ Android 11+: добавьте `<queries><package android:name="com.seleneling.pr
 
 | Поле | Значение |
 |---|---|
-| `versionName`, `versionCode` | Установленная версия Re Magic V2Ray |
+| `versionName`, `versionCode` | Установленная версия Fox V2Ray |
 | `mode` | `root` или `nonroot` |
 | `api.level` | Увеличивается, когда в API появляется что-то, что вызывающим приложениям нужно проверять |
 | `api.actions`, `schemes`, `extras`, `overrides` | Поддерживаемые actions, deep link, extras и группы `overrides` |
@@ -142,7 +142,7 @@ Android 11+: добавьте `<queries><package android:name="com.seleneling.pr
 | `reason` | `started`, `session_started`, `session_ended` (внешняя сессия завершена), `stopped` (обычная остановка), `error` (ошибка движка, потеря разрешения VPN), `crashed` |
 | `session`, `sessionName`, `caller` | Связана ли внешняя сессия / её имя / пакет приложения, начавшего её |
 | `mode` | `root` или `nonroot` |
-| `time`, `seq` | Время (epoch ms) и порядковый номер, растёт для каждого процесса Re Magic V2Ray |
+| `time`, `seq` | Время (epoch ms) и порядковый номер, растёт для каждого процесса Fox V2Ray |
 
 ```java
 registerReceiver(new BroadcastReceiver() {
@@ -154,11 +154,11 @@ registerReceiver(new BroadcastReceiver() {
 }, new IntentFilter("com.seleneling.proxy.event.STATE_CHANGED"), Context.RECEIVER_EXPORTED);
 ```
 
-- **Кто получает**: receiver, зарегистрированные во время работы (`registerReceiver`), в любом приложении получают это как обычный broadcast; приложение — владелец сессии может получить одно и то же событие дважды, поэтому отсеивайте дубликаты по `seq` + `time`. Приложению, начавшему внешнюю сессию, событие также отправляется **напрямую**, поэтому receiver, объявленный в манифесте, тоже сработает. Для сессий, начатых через `sendBroadcast` на Android ниже 14, Re Magic V2Ray не знает, какое приложение вызвало, — используйте receiver, зарегистрированный во время работы, или observer ниже.
+- **Кто получает**: receiver, зарегистрированные во время работы (`registerReceiver`), в любом приложении получают это как обычный broadcast; приложение — владелец сессии может получить одно и то же событие дважды, поэтому отсеивайте дубликаты по `seq` + `time`. Приложению, начавшему внешнюю сессию, событие также отправляется **напрямую**, поэтому receiver, объявленный в манифесте, тоже сработает. Для сессий, начатых через `sendBroadcast` на Android ниже 14, Fox V2Ray не знает, какое приложение вызвало, — используйте receiver, зарегистрированный во время работы, или observer ниже.
 - **Observer вместо receiver**: `registerContentObserver(Uri.parse("content://com.seleneling.proxy.api/state"), false, observer)`, а при срабатывании прочитайте `getState`.
 - **Момент уведомления**: отключение сообщается, только если через 2 секунды движок всё ещё остановлен, поэтому перезапуск или перезагрузка конфигурации (смена узла, смена настроек) не считаются отключением. Завершение внешней сессии (`session_ended`) сообщается сразу. Неудачный запуск, когда прокси до этого не работал, события не создаёт.
 - **Режим root**: root-служба вызывает `am broadcast ... ENGINE_CHANGED` для приложения, приложение перечитывает реальное состояние и только потом рассылает событие. Содержимому этого broadcast не доверяют, поэтому поддельное сообщение от другого приложения лишь заставит повторно проверить состояние. Так же ловятся сбои и команды остановки из shell.
-- **Ограничение**: в режиме non-root, если процесс Re Magic V2Ray убит системой, VPN умирает вместе с ним и ни одно событие отправить нельзя. Если это важно, периодически вызывайте `getState`.
+- **Ограничение**: в режиме non-root, если процесс Fox V2Ray убит системой, VPN умирает вместе с ним и ни одно событие отправить нельзя. Если это важно, периодически вызывайте `getState`.
 - **Приватность**: события и info содержат только состояние — без адреса сервера, uri узла и настроек.
 
 ### Узлы и специальные connect-uri (API level 2, только для приложений)
@@ -223,25 +223,25 @@ am start -a com.seleneling.proxy.action.CONNECT -p com.seleneling.proxy \
 am start -a com.seleneling.proxy.action.DISCONNECT -p com.seleneling.proxy
 ```
 
-Shell не получает `STATE_CHANGED`, поэтому опрашивайте info. Этот скрипт проверяет API level, а затем сообщает о каждом изменении, пока Re Magic V2Ray не отключится:
+Shell не получает `STATE_CHANGED`, поэтому опрашивайте info. Этот скрипт проверяет API level, а затем сообщает о каждом изменении, пока Fox V2Ray не отключится:
 
 ```sh
 #!/data/data/com.termux/files/usr/bin/sh
 info() { am broadcast -a com.seleneling.proxy.action.GET_INFO -p com.seleneling.proxy 2>/dev/null \
          | sed -n 's/.*data="\(.*\)".*/\1/p'; }
 J=$(info)
-[ -n "$J" ] || { echo "Re Magic V2Ray не установлен или слишком старый (нет API level 1)"; exit 1; }
-echo "$J" | jq -r '"Re Magic V2Ray \(.versionName), API \(.api.level), \(.mode)"'
+[ -n "$J" ] || { echo "Fox V2Ray не установлен или слишком старый (нет API level 1)"; exit 1; }
+echo "$J" | jq -r '"Fox V2Ray \(.versionName), API \(.api.level), \(.mode)"'
 last=
 while sleep 2; do
   c=$(info | jq -r '.state.connected')
   [ "$c" = "$last" ] || { echo "connected=$c"; last=$c; }
   [ "$c" = "false" ] && break
 done
-echo "Re Magic V2Ray отключён"
+echo "Fox V2Ray отключён"
 ```
 
-Примечания: начиная с Android 10, для запуска `am start` из фона Termux нужно разрешение «Поверх других приложений». Сможет ли Re Magic V2Ray определить Termux как вызывающего (и предложить «Всегда доверять»), зависит от того, что Android сообщает для `am`; неизвестный вызывающий всегда подтверждается. Установите `jq` командой `pkg install jq`.
+Примечания: начиная с Android 10, для запуска `am start` из фона Termux нужно разрешение «Поверх других приложений». Сможет ли Fox V2Ray определить Termux как вызывающего (и предложить «Всегда доверять»), зависит от того, что Android сообщает для `am`; неизвестный вызывающий всегда подтверждается. Установите `jq` командой `pkg install jq`.
 
 ### Временные настройки (`overrides`)
 
@@ -408,7 +408,7 @@ startActivity(i);
 
 #### `overrides.traffic.dnsOutboundDomain`: DNS-серверы для домена outbound
 
-DNS-серверы, которые используются **только** для разрешения адреса, к которому outbound собирается подключиться (собственный домен узла, hop цепочки, свой outbound выше), и никогда — для запросов самих приложений. Это то же значение, что и «DNS domain outbound» в настройках DNS, поэтому оно управляет и поиском, который Re Magic V2Ray выполняет перед подключением.
+DNS-серверы, которые используются **только** для разрешения адреса, к которому outbound собирается подключиться (собственный домен узла, hop цепочки, свой outbound выше), и никогда — для запросов самих приложений. Это то же значение, что и «DNS domain outbound» в настройках DNS, поэтому оно управляет и поиском, который Fox V2Ray выполняет перед подключением.
 
 ```json
 { "traffic": { "dnsOutboundDomain": "localdns, https://one.one.one.one/dns-query, 1.1.1.1" } }

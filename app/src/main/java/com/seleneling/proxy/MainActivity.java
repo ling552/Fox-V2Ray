@@ -50,7 +50,7 @@ import java.io.InputStream;
 import java.util.regex.Pattern;
 
 /**
- * Host for the Magic V2Ray WebUI.
+ * Host for the Fox V2Ray WebUI.
  *
  * On every launch: check root, make sure the module is installed and current in
  * /data/adb/modules/magic_v2ray, then show the bundled WebUI. The WebUI talks to

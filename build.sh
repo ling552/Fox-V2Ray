@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Magic V2Ray — release builder.
+# Fox V2Ray — release builder.
 #
 # Builds the APKs only. There is no separate zip packaging step any more: each
 # APK is also a flashable module zip (rename .apk -> .zip), because it carries
@@ -32,7 +32,7 @@
 # Central AAR, cached in native/curl/.deps; MV_BORINGSSL_DIR / MV_BORINGSSL_VERSION override it).
 #
 # APK: build_apk stages xray/helper/busybox as app/src/main/jniLibs/<abi>/lib*.so and runs
-# `gradle assembleRelease` (or ./gradlew if present). Output: dist/<id>-<version>-<abi>.apk.
+# `gradle assembleRelease` (or ./gradlew if present). Output: dist/<artifact>-<version>-<abi>.apk.
 # Set MV_KEYSTORE, MV_KEYSTORE_PASSWORD, MV_KEY_ALIAS, MV_KEY_PASSWORD to sign with your
 # own key, or put them (plus MV_KEYSTORE_BASE64) in MV2R_KEYSTORE.env (see
 # MV2R_KEYSTORE_env.example); otherwise the debug key is used.
@@ -87,6 +87,8 @@ load_keystore_env
 
 VERSION=$(sed -n 's/^version=//p' module/module.prop | head -n 1 | tr ' /&' '_' | tr -d '\r')
 MODID=$(sed -n 's/^id=//p' module/module.prop | head -n 1 | tr -d '\r')
+ARTIFACT_ID=$(sed -n 's/^artifact=//p' module/module.prop | head -n 1 | tr -d '\r')
+ARTIFACT_ID=${ARTIFACT_ID:-$MODID}   # file-name prefix; the module id itself never changes
 
 need() {
     for f in "$@"; do
@@ -414,8 +416,8 @@ build_apk() {
         [[ -e "$f" ]] || { echo "gradle produced no APK" >&2; exit 1; }
         name=$(basename "$f" .apk); name=${name#app-}; name=${name%-release}
         [[ "$want" == *" $name "* ]] || continue
-        cp -f "$f" "$OUT/${MODID}-${VERSION}-${name}.apk"
-        verify_flashable "$OUT/${MODID}-${VERSION}-${name}.apk"
+        cp -f "$f" "$OUT/${ARTIFACT_ID}-${VERSION}-${name}.apk"
+        verify_flashable "$OUT/${ARTIFACT_ID}-${VERSION}-${name}.apk"
         echo "    $OUT/${MODID}-${VERSION}-${name}.apk ($(du -h "$f" | cut -f1))"
     done
 }

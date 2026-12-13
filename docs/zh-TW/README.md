@@ -1,4 +1,4 @@
-# Re Magic V2Ray
+# Fox V2Ray
 
 [English](../README.md) | [Tiếng Việt](../vi/README.md) | [Русский](../ru/README.md) | [简体中文](../zh-CN/README.md) | [繁體中文（台灣）](./README.md) | [繁體中文（香港）](../zh-HK/README.md)
 
@@ -8,11 +8,11 @@
 
 ---
 
-## 什麼是 Re Magic V2Ray？
+## 什麼是 Fox V2Ray？
 
-**Re Magic V2Ray** 是一款針對 Android 的進階網路用戶端。它以獨立 Android 應用程式的形式發行，內建管理工具與代理核心，為整台裝置提供流暢的網路連線體驗。
+**Fox V2Ray** 是一款針對 Android 的進階網路用戶端。它以獨立 Android 應用程式的形式發行，內建管理工具與代理核心，為整台裝置提供流暢的網路連線體驗。
 
-從 **v2.0** 開始，Re Magic V2Ray 新增了以 Android `VpnService` 為基礎的**非 Root 模式**，讓未 Root 的使用者也能順暢執行代理引擎。已 Root 的使用者則仍可享有核心層級的常駐程式（daemon）路由、持續的背景執行以及底層封包標記。
+從 **v2.0** 開始，Fox V2Ray 新增了以 Android `VpnService` 為基礎的**非 Root 模式**，讓未 Root 的使用者也能順暢執行代理引擎。已 Root 的使用者則仍可享有核心層級的常駐程式（daemon）路由、持續的背景執行以及底層封包標記。
 
 應用程式附有簡潔的 Web UI，可輕鬆整理代理設定、管理訂閱並監控網路。
 
@@ -29,7 +29,7 @@
 - **動態重新連線：** 直接監聽核心網路事件（`ip monitor`），Wi-Fi ↔ 行動網路切換時即時反應。
 
 ### 2. 非 Root 模式（VpnService）
-從 **v2.0** 開始，沒有 Root 權限的裝置也可以透過 Android 原生 `VpnService` 引擎順暢執行 Re Magic V2Ray：
+從 **v2.0** 開始，沒有 Root 權限的裝置也可以透過 Android 原生 `VpnService` 引擎順暢執行 Fox V2Ray：
 - 安全、標準的使用者空間代理路由。
 - 不需要 Root，也不需要自訂核心模組。
 
@@ -50,10 +50,10 @@
 
 ## 安裝與使用
 
-Re Magic V2Ray 以獨立的 Android 應用程式（`.apk`）形式發行，同時也可作為可刷入的 Root 模組 zip 使用。
+Fox V2Ray 以獨立的 Android 應用程式（`.apk`）形式發行，同時也可作為可刷入的 Root 模組 zip 使用。
 
 > [!IMPORTANT]
-> 從 [modules.kernelsu.org](https://modules.kernelsu.org) 下載的 `.zip` 檔案**僅是安裝器**，並不是 APK。請前往[儲存庫的 Releases 頁面](https://github.com/ling552/Re-Magic-V2Ray/releases)下載 APK。
+> 從 [modules.kernelsu.org](https://modules.kernelsu.org) 下載的 `.zip` 檔案**僅是安裝器**，並不是 APK。請前往[儲存庫的 Releases 頁面](https://github.com/ling552/Fox-V2Ray/releases)下載 APK。
 
 ### 未 Root 的使用者
 1. 下載並安裝 `magic_v2ray-*-arm64-v8a.apk`（或 `-x86_64.apk`）。
@@ -75,7 +75,7 @@ Re Magic V2Ray 以獨立的 Android 應用程式（`.apk`）形式發行，同�
 
 ## API 與整合
 
-供網站、VPN 商家與其他要整合 Re Magic V2Ray 的應用程式使用的全部內容（深層連結、連線 / 中斷、節點存取、暫時設定）都記載於 [API.md](API.md)：
+供網站、VPN 商家與其他要整合 Fox V2Ray 的應用程式使用的全部內容（深層連結、連線 / 中斷、節點存取、暫時設定）都記載於 [API.md](API.md)：
 
 - [供應商深層連結](API.md#供應商深層連結)
 - [從其他應用程式與網站連線](API.md#從其他應用程式與網站連線)
@@ -116,4 +116,4 @@ Web UI 資源位於 `app/src/main/assets/webroot`。應用程式提供了相容 
 
 本專案採用 **GNU General Public License v3.0（GPL-3.0）** 發行。使用本專案即表示你同意授權條款中規定的條款與條件。更多詳情請參閱本儲存庫中的 [LICENSE](../../LICENSE) 檔案。
 
-簡而言之，你可以自由使用、修改與散布本軟體，前提是在你自己的專案中保留相同的授權條款並公開原始碼。此外，在閉源軟體中使用其原始碼或仿製 Re Magic V2Ray 的功能，可能違反授權條款。
+簡而言之，你可以自由使用、修改與散布本軟體，前提是在你自己的專案中保留相同的授權條款並公開原始碼。此外，在閉源軟體中使用其原始碼或仿製 Fox V2Ray 的功能，可能違反授權條款。

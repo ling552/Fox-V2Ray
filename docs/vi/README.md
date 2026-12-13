@@ -1,4 +1,4 @@
-# Re Magic V2Ray
+# Fox V2Ray
 
 [English](../README.md) | [Tiếng Việt](./README.md) | [Русский](../ru/README.md) | [简体中文](../zh-CN/README.md) | [繁體中文（台灣）](../zh-TW/README.md) | [繁體中文（香港）](../zh-HK/README.md)
 
@@ -8,11 +8,11 @@ Một ứng dụng quản lý proxy Internet mạnh mẽ và hiện đại cho A
 
 ---
 
-## Re Magic V2Ray là gì?
+## Fox V2Ray là gì?
 
-**Re Magic V2Ray** là giải pháp mạng nâng cao dành cho Android. Được thiết kế lại thành một ứng dụng Android độc lập, ứng dụng đóng gói sẵn toàn bộ các binary và tài nguyên quản lý proxy để tạo ra trải nghiệm mượt mà nhất.
+**Fox V2Ray** là giải pháp mạng nâng cao dành cho Android. Được thiết kế lại thành một ứng dụng Android độc lập, ứng dụng đóng gói sẵn toàn bộ các binary và tài nguyên quản lý proxy để tạo ra trải nghiệm mượt mà nhất.
 
-Từ phiên bản **v2.0**, Re Magic V2Ray chính thức hỗ trợ **Chế độ Non-Root (VpnService)**, cho phép người dùng máy chưa root sử dụng lõi proxy an toàn và tiện lợi. Đối với máy đã root, ứng dụng vẫn giữ nguyên sức mạnh với cơ chế định tuyến tiến trình daemon cấp hệ thống.
+Từ phiên bản **v2.0**, Fox V2Ray chính thức hỗ trợ **Chế độ Non-Root (VpnService)**, cho phép người dùng máy chưa root sử dụng lõi proxy an toàn và tiện lợi. Đối với máy đã root, ứng dụng vẫn giữ nguyên sức mạnh với cơ chế định tuyến tiến trình daemon cấp hệ thống.
 
 Đi kèm với ứng dụng là một giao diện Web UI tối giản, giúp bạn dễ dàng tổ chức các cấu hình proxy, quản lý liên kết đăng ký (subscription) và kiểm soát mạng chỉ với vài thao tác.
 
@@ -29,7 +29,7 @@ Dành cho máy đã root (Magisk, KernelSU, APatch) với hiệu năng tối đa
 * **Chuyển mạng siêu tốc:** Phát hiện sự kiện chuyển đổi giữa Wi-Fi ↔ 4G/5G trực tiếp từ kernel (`ip monitor`) để áp dụng ngay lập tức các quy tắc mạng.
 
 ### 2. Chế độ Non-Root (VpnService)
-Từ phiên bản **v2.0**, các thiết bị chưa root có thể chạy Re Magic V2Ray dễ dàng thông qua API `VpnService` tích hợp sẵn của Android:
+Từ phiên bản **v2.0**, các thiết bị chưa root có thể chạy Fox V2Ray dễ dàng thông qua API `VpnService` tích hợp sẵn của Android:
 * Chạy an toàn ở không gian người dùng (user-space).
 * Dễ dàng cài đặt và sử dụng ngay mà không cần quyền Root hay module kernel.
 
@@ -50,10 +50,10 @@ Từ phiên bản **v2.0**, các thiết bị chưa root có thể chạy Re Mag
 
 ## Cài đặt & Sử dụng
 
-File APK phát hành của Re Magic V2Ray vừa là ứng dụng Android độc lập, vừa đóng vai trò là một file zip module có thể flash qua bộ quản lý Root.
+File APK phát hành của Fox V2Ray vừa là ứng dụng Android độc lập, vừa đóng vai trò là một file zip module có thể flash qua bộ quản lý Root.
 
 > [!IMPORTANT]
-> File `.zip` tải từ [modules.kernelsu.org](https://modules.kernelsu.org) **chỉ là trình cài đặt**, không phải file APK. Hãy tải APK tại [trang Releases của repo](https://github.com/ling552/Re-Magic-V2Ray/releases).
+> File `.zip` tải từ [modules.kernelsu.org](https://modules.kernelsu.org) **chỉ là trình cài đặt**, không phải file APK. Hãy tải APK tại [trang Releases của repo](https://github.com/ling552/Fox-V2Ray/releases).
 
 ### Dành cho máy Chưa Root (Non-Root)
 1. Tải và cài đặt file `magic_v2ray-*-arm64-v8a.apk` (hoặc `-x86_64.apk`).
@@ -75,7 +75,7 @@ File APK phát hành của Re Magic V2Ray vừa là ứng dụng Android độc 
 
 ## API & Tích hợp
 
-Mọi thứ dành cho website, nhà bán VPN và ứng dụng khác muốn tích hợp Re Magic V2Ray (deep link, kết nối / ngắt kết nối, đọc node, thiết lập tạm) được ghi trong [API.md](API.md):
+Mọi thứ dành cho website, nhà bán VPN và ứng dụng khác muốn tích hợp Fox V2Ray (deep link, kết nối / ngắt kết nối, đọc node, thiết lập tạm) được ghi trong [API.md](API.md):
 
 - [Deep Link cho nhà cung cấp](API.md#deep-link-cho-nhà-cung-cấp)
 - [Kết nối từ ứng dụng và website khác](API.md#kết-nối-từ-ứng-dụng-và-website-khác)
@@ -116,4 +116,4 @@ Mã nguồn Web UI nằm tại `app/src/main/assets/webroot`. Ứng dụng cung 
 
 Dự án này được phát hành dưới giấy phép **GNU General Public License v3.0 (GPL-3.0)**. Bằng cách sử dụng dự án này, bạn đồng ý với các điều khoản và điều kiện được quy định trong giấy phép. Để biết thêm chi tiết, vui lòng xem tệp [LICENSE](../../LICENSE) trong kho lưu trữ này.
 
-Về cơ bản, bạn được tự do sử dụng, sửa đổi và phân phối phần mềm này, miễn là bạn giữ nguyên giấy phép và công khai mã nguồn trong dự án của chính bạn. Thêm nữa, việc sử dụng mã nguồn hoặc sao chép các tính năng của Re Magic V2Ray trong phần mềm nguồn đóng có thể vi phạm điều khoản giấy phép.
+Về cơ bản, bạn được tự do sử dụng, sửa đổi và phân phối phần mềm này, miễn là bạn giữ nguyên giấy phép và công khai mã nguồn trong dự án của chính bạn. Thêm nữa, việc sử dụng mã nguồn hoặc sao chép các tính năng của Fox V2Ray trong phần mềm nguồn đóng có thể vi phạm điều khoản giấy phép.

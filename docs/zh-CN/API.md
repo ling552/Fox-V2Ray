@@ -1,4 +1,4 @@
-# Re Magic V2Ray API
+# Fox V2Ray API
 
 [English](../API.md) | [Tiếng Việt](../vi/API.md) | [Русский](../ru/API.md) | [简体中文](./API.md) | [繁體中文（台灣）](../zh-TW/API.md) | [繁體中文（香港）](../zh-HK/API.md)
 
@@ -8,7 +8,7 @@
 
 ## 服务商深度链接
 
-Re Magic V2Ray 注册了 `magicv2ray://` 和 `v2rayng://` 两种 scheme。VPN 商家可以把这些链接放在网站或机器人消息中，让客户一键完成设置。从应用外部打开的链接在添加任何内容之前都会请用户确认；只有服务商自己的迷你浏览器内的“同步”链接才会直接导入。
+Fox V2Ray 注册了 `magicv2ray://` 和 `v2rayng://` 两种 scheme。VPN 商家可以把这些链接放在网站或机器人消息中，让客户一键完成设置。从应用外部打开的链接在添加任何内容之前都会请用户确认；只有服务商自己的迷你浏览器内的“同步”链接才会直接导入。
 
 ### 添加服务商本身：`magicv2ray://add-provider`
 
@@ -55,7 +55,7 @@ magicv2ray://install-sub?url=https%3A%2F%2Fexample.com%2Fsub%2Ftoken
 ### 服务商网站示例代码
 
 ```html
-<a href="magicv2ray://add-provider?url=example.com&remark=My%20VPN">添加到 Re Magic V2Ray</a>
+<a href="magicv2ray://add-provider?url=example.com&remark=My%20VPN">添加到 Fox V2Ray</a>
 
 <script>
   const sub = 'https://example.com/sub/USER_TOKEN';
@@ -69,7 +69,7 @@ magicv2ray://install-sub?url=https%3A%2F%2Fexample.com%2Fsub%2Ftoken
 
 ## 从其他应用和网站连接
 
-任何应用或网站都可以请求 Re Magic V2Ray 在一段时间内让流量通过某个服务器。该服务器是**临时**的：你自己的节点不会被改动，结束连接后会恢复你之前选择的节点（如果之前在运行，则会重新运行）。
+任何应用或网站都可以请求 Fox V2Ray 在一段时间内让流量通过某个服务器。该服务器是**临时**的：你自己的节点不会被改动，结束连接后会恢复你之前选择的节点（如果之前在运行，则会重新运行）。
 
 | 方式 | 格式 |
 |---|---|
@@ -107,7 +107,7 @@ sendOrderedBroadcast(i, null, new BroadcastReceiver() {
 Android 11+：请在调用方应用的 manifest 中添加 `<queries><package android:name="com.seleneling.proxy"/></queries>`。
 
 ```json
-{ "app": "Re Magic V2Ray", "package": "com.seleneling.proxy", "versionName": "v2.5-alpha", "versionCode": 192, "mode": "root",
+{ "app": "Fox V2Ray", "package": "com.seleneling.proxy", "versionName": "v2.5-alpha", "versionCode": 192, "mode": "root",
   "api": { "level": 4,
            "actions": ["com.seleneling.proxy.action.CONNECT", "...DISCONNECT", "...GET_INFO"],
            "schemes": ["magicv2ray://connect", "magicv2ray://disconnect"],
@@ -122,7 +122,7 @@ Android 11+：请在调用方应用的 manifest 中添加 `<queries><package and
 
 | 字段 | 含义 |
 |---|---|
-| `versionName`、`versionCode` | 当前安装的 Re Magic V2Ray 版本 |
+| `versionName`、`versionCode` | 当前安装的 Fox V2Ray 版本 |
 | `mode` | `root` 或 `nonroot` |
 | `api.level` | 每当 API 新增了其他应用需要检测的内容时递增 |
 | `api.actions`、`schemes`、`extras`、`overrides` | 支持的 action、深度链接、extras 以及 `overrides` 分组 |
@@ -142,7 +142,7 @@ Android 11+：请在调用方应用的 manifest 中添加 `<queries><package and
 | `reason` | `started`、`session_started`、`session_ended`（外部会话已结束）、`stopped`（正常停止）、`error`（引擎出错、VPN 权限丢失）、`crashed` |
 | `session`、`sessionName`、`caller` | 是否涉及外部会话 / 会话名称 / 发起会话的应用包名 |
 | `mode` | `root` 或 `nonroot` |
-| `time`、`seq` | 时间（epoch ms）和序号，在每个 Re Magic V2Ray 进程内递增 |
+| `time`、`seq` | 时间（epoch ms）和序号，在每个 Fox V2Ray 进程内递增 |
 
 ```java
 registerReceiver(new BroadcastReceiver() {
@@ -154,11 +154,11 @@ registerReceiver(new BroadcastReceiver() {
 }, new IntentFilter("com.seleneling.proxy.event.STATE_CHANGED"), Context.RECEIVER_EXPORTED);
 ```
 
-- **谁能收到**：任何应用在运行时注册的 receiver（`registerReceiver`）都会将其作为普通广播收到；拥有该会话的应用可能会收到同一事件两次，请按 `seq` + `time` 去重。发起外部会话的应用还会被**显式**投递，因此在 manifest 中声明的 receiver 也能收到。对于在 Android 14 以下通过 `sendBroadcast` 发起的会话，Re Magic V2Ray 无法得知调用方是哪个应用，请使用运行时注册的 receiver 或下面的 observer。
+- **谁能收到**：任何应用在运行时注册的 receiver（`registerReceiver`）都会将其作为普通广播收到；拥有该会话的应用可能会收到同一事件两次，请按 `seq` + `time` 去重。发起外部会话的应用还会被**显式**投递，因此在 manifest 中声明的 receiver 也能收到。对于在 Android 14 以下通过 `sendBroadcast` 发起的会话，Fox V2Ray 无法得知调用方是哪个应用，请使用运行时注册的 receiver 或下面的 observer。
 - **用 observer 代替 receiver**：`registerContentObserver(Uri.parse("content://com.seleneling.proxy.api/state"), false, observer)`，被回调时再读取 `getState`。
 - **通知时机**：只有在 2 秒后引擎仍处于关闭状态时才会通知断开，因此重启或重新加载（切换节点、更改设置）不会被视为断开。外部会话结束（`session_ended`）会立即通知。如果启动失败且此前并未在运行，则不产生事件。
 - **Root 模式**：Root 服务通过 `am broadcast ... ENGINE_CHANGED` 通知应用，应用重新读取真实状态后再发出事件。该广播的内容不被信任，因此其他应用伪造发送也只会让应用重新检查状态。这样同样能捕获崩溃以及来自 shell 的停止命令。
-- **限制**：在非 Root 模式下，如果 Re Magic V2Ray 进程被系统杀掉，VPN 也会随之终止，无法发送任何事件。若此事很重要，请定期调用 `getState`。
+- **限制**：在非 Root 模式下，如果 Fox V2Ray 进程被系统杀掉，VPN 也会随之终止，无法发送任何事件。若此事很重要，请定期调用 `getState`。
 - **隐私**：事件和 info 只包含状态，不含服务器地址、节点 uri 或设置。
 
 ### 节点与特殊 connect uri（API level 2，仅限应用）
@@ -223,25 +223,25 @@ am start -a com.seleneling.proxy.action.CONNECT -p com.seleneling.proxy \
 am start -a com.seleneling.proxy.action.DISCONNECT -p com.seleneling.proxy
 ```
 
-shell 收不到 `STATE_CHANGED`，所以请轮询 info。下面的脚本会检查 API level，然后在每次状态变化时报告，直到 Re Magic V2Ray 断开：
+shell 收不到 `STATE_CHANGED`，所以请轮询 info。下面的脚本会检查 API level，然后在每次状态变化时报告，直到 Fox V2Ray 断开：
 
 ```sh
 #!/data/data/com.termux/files/usr/bin/sh
 info() { am broadcast -a com.seleneling.proxy.action.GET_INFO -p com.seleneling.proxy 2>/dev/null \
          | sed -n 's/.*data="\(.*\)".*/\1/p'; }
 J=$(info)
-[ -n "$J" ] || { echo "Re Magic V2Ray 未安装或版本过旧（没有 API level 1）"; exit 1; }
-echo "$J" | jq -r '"Re Magic V2Ray \(.versionName), API \(.api.level), \(.mode)"'
+[ -n "$J" ] || { echo "Fox V2Ray 未安装或版本过旧（没有 API level 1）"; exit 1; }
+echo "$J" | jq -r '"Fox V2Ray \(.versionName), API \(.api.level), \(.mode)"'
 last=
 while sleep 2; do
   c=$(info | jq -r '.state.connected')
   [ "$c" = "$last" ] || { echo "connected=$c"; last=$c; }
   [ "$c" = "false" ] && break
 done
-echo "Re Magic V2Ray 已断开"
+echo "Fox V2Ray 已断开"
 ```
 
-注意：从 Android 10 起，后台执行 `am start` 需要为 Termux 授予“显示在其他应用上层”权限。Re Magic V2Ray 能否将 Termux 识别为调用方（从而提供“始终信任”），取决于 Android 为 `am` 报告的信息；未知调用方始终需要确认。请使用 `pkg install jq` 安装 `jq`。
+注意：从 Android 10 起，后台执行 `am start` 需要为 Termux 授予“显示在其他应用上层”权限。Fox V2Ray 能否将 Termux 识别为调用方（从而提供“始终信任”），取决于 Android 为 `am` 报告的信息；未知调用方始终需要确认。请使用 `pkg install jq` 安装 `jq`。
 
 ### 临时设置（`overrides`）
 
@@ -408,7 +408,7 @@ startActivity(i);
 
 #### `overrides.traffic.dnsOutboundDomain`: outbound 域名的 DNS 服务器
 
-**仅**用于解析 outbound 即将连接的地址（节点自身的域名、链中的某一跳、上面的自定义 outbound）的 DNS 服务器，绝不用于应用自己的查询。它与 DNS 设置中的“DNS domain outbound”是同一个值，因此也决定 Re Magic V2Ray 在连接之前所做的解析。
+**仅**用于解析 outbound 即将连接的地址（节点自身的域名、链中的某一跳、上面的自定义 outbound）的 DNS 服务器，绝不用于应用自己的查询。它与 DNS 设置中的“DNS domain outbound”是同一个值，因此也决定 Fox V2Ray 在连接之前所做的解析。
 
 ```json
 { "traffic": { "dnsOutboundDomain": "localdns, https://one.one.one.one/dns-query, 1.1.1.1" } }

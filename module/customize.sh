@@ -56,7 +56,7 @@ case "$ARCH" in
 esac
 
 # This file is shipped in two layouts:
-#   * the Re Magic V2Ray APK (flash it renamed to .zip): executables are the app's
+#   * the Fox V2Ray APK (flash it renamed to .zip): executables are the app's
 #     native libs, lib/<abi>/lib{xray,xhuskydg_helper}.so
 #   * the headless module zip from build.sh: bin/<abi>/{xray,xhuskydg_helper}
 # (curl is built into xhuskydg_helper: `xhuskydg_helper curl ...`)
@@ -79,7 +79,7 @@ rm -f "$MODPATH/bin/curl"
 ln -s xhuskydg_helper "$MODPATH/bin/curl" || abort "! Failed to create bin/curl symlink"
 
 # ---------------------------------------------------------------------------
-# 2. Extract scripts and routing databases. (The Web UI is the Re Magic V2Ray app.)
+# 2. Extract scripts and routing databases. (The Web UI is the Fox V2Ray app.)
 #    uninstall.sh MUST be in this list — it was previously omitted, so the
 #    root solution never found it and user credentials in $DATADIR survived
 #    module removal indefinitely.
@@ -148,7 +148,7 @@ if unzip -l "$ZIPFILE" 2>/dev/null | grep -q "AndroidManifest.xml"; then
 
     TMPAPK=/data/local/tmp/magic_v2ray_install.apk
     if cp -f "$ZIPFILE" "$TMPAPK" && chmod 644 "$TMPAPK"; then
-        ui_print "- Installing the Re Magic V2Ray app..."
+        ui_print "- Installing the Fox V2Ray app..."
         old_code="$(pm dump "$PKG" 2>/dev/null | sed -n 's/.*versionCode=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
         # A live process keeps the old classes in memory even after a successful
         # install, so the user saw a flash that changed nothing. Stop it first.
@@ -191,6 +191,6 @@ if unzip -l "$ZIPFILE" 2>/dev/null | grep -q "AndroidManifest.xml"; then
 fi
 
 ui_print " "
-ui_print "  Re Magic V2Ray installed."
-ui_print "  Open the Re Magic V2Ray app to configure."
+ui_print "  Fox V2Ray installed."
+ui_print "  Open the Fox V2Ray app to configure."
 ui_print " "

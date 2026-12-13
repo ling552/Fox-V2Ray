@@ -19,7 +19,7 @@
 #define SPEC IPT_SPEC
 #define NOP(x) ((void)(x))
 
-/* The Magic V2Ray app itself may reach the proxy inbound (TUN_ADDR:TUN_PORT) that every other app is
+/* The Fox V2Ray app itself may reach the proxy inbound (TUN_ADDR:TUN_PORT) that every other app is
  * rejected from (its mini browser goes through socks5h://TUN_ADDR:TUN_PORT). The ACCEPT is inserted
  * above the REJECT in filter/OUTPUT; the uid it was installed for is remembered so the rule can always
  * be removed, even if the app came back under another uid meanwhile. */

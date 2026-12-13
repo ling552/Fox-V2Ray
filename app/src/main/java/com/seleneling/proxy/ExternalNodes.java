@@ -71,7 +71,7 @@ final class ExternalNodes {
     /** A chain carries up to {@link #CHAIN_MAX_HOPS} node uris, url-encoded inside one uri. */
     static final int MAX_CHAIN_URI = 128 * 1024;
 
-    /** "Allow once" lasts this long, or until the Magic V2Ray process ends. */
+    /** "Allow once" lasts this long, or until the Fox V2Ray process ends. */
     static final long ONCE_TTL_MS = 10 * 60_000L;
 
     private static final String PREFS = "ext_nodes";

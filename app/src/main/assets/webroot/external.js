@@ -1,6 +1,6 @@
 // ===== External control: magicv2ray://connect, intents, trusted apps ("Access permissions" tab) =====
 //
-// Another app or a web page asks Magic V2Ray to use a node, and/or other settings, for a while:
+// Another app or a web page asks Fox V2Ray to use a node, and/or other settings, for a while:
 //
 //   magicv2ray://connect?uri=<urlencoded node uri>&name=<display name>&exclude=<package,package>
 //                       &overrides=<base64url JSON>
@@ -306,7 +306,7 @@ function _extConfirm(info) {
         const set = (id, text) => { $(id).textContent = text; };
         const native = !!(req.caller && !req.browser);
 
-        // the question, with the app name in bold: "Allow <b>app</b> to connect through Magic V2Ray?"
+        // the question, with the app name in bold: "Allow <b>app</b> to connect through Fox V2Ray?"
         const who = native ? (req.callerLabel || req.caller)
             : req.caller ? t('ext_who_web') : t('ext_who_unknown');
         const q = $('ext-question');
@@ -565,7 +565,7 @@ async function _extHandleConnectInner(req) {
     _markStatusPending();
     renderExtBanner();
     _extMsg(req, t('ext_connected', { name }), 'success');
-    // The user stays where they are: a silent request never brings Magic V2Ray forward. Only when the app had to be
+    // The user stays where they are: a silent request never brings Fox V2Ray forward. Only when the app had to be
     // started for it (cold start) does it step back again, to the app that asked.
     if (silent ? req.cold === true : (req.caller && !req.browser)) {
         if (typeof window.ksu.moveToBack === 'function') window.ksu.moveToBack();

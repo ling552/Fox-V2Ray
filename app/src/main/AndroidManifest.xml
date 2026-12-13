@@ -65,7 +65,7 @@
         </activity>
 
         <!-- External control (connect / disconnect). A translucent dialog that appears right over the app that asked,
-             like Shizuku's permission prompt, instead of pulling Magic V2Ray to the front. -->
+             like Shizuku's permission prompt, instead of pulling Fox V2Ray to the front. -->
         <activity
             android:name=".ExternalPromptActivity"
             android:exported="true"
@@ -131,7 +131,7 @@
         </service>
 
         <!-- Runs an approved external request (magicv2ray://connect ...) in a hidden WebUI when the app has no
-             screen, so Magic V2Ray is not brought up and closed again. See ExternalHeadless. -->
+             screen, so Fox V2Ray is not brought up and closed again. See ExternalHeadless. -->
         <service
             android:name=".ExternalHeadlessService"
             android:exported="false"

@@ -1,4 +1,4 @@
-# Re Magic V2Ray API
+# Fox V2Ray API
 
 [English](./API.md) | [Tiếng Việt](./vi/API.md) | [Русский](./ru/API.md) | [简体中文](./zh-CN/API.md) | [繁體中文（台灣）](./zh-TW/API.md) | [繁體中文（香港）](./zh-HK/API.md)
 
@@ -8,7 +8,7 @@
 
 ## Deep Links for Providers
 
-Re Magic V2Ray registers the schemes `magicv2ray://` and `v2rayng://`. VPN sellers can put these links on their website or in their bot messages so customers can set up with one tap. Links opened from outside the app ask the user to confirm before anything is added; only the Sync link inside a provider's own mini browser imports directly.
+Fox V2Ray registers the schemes `magicv2ray://` and `v2rayng://`. VPN sellers can put these links on their website or in their bot messages so customers can set up with one tap. Links opened from outside the app ask the user to confirm before anything is added; only the Sync link inside a provider's own mini browser imports directly.
 
 ### Add the provider itself: `magicv2ray://add-provider`
 
@@ -55,7 +55,7 @@ magicv2ray://install-sub?url=https%3A%2F%2Fexample.com%2Fsub%2Ftoken
 ### Example snippet for a provider website
 
 ```html
-<a href="magicv2ray://add-provider?url=example.com&remark=My%20VPN">Add to Re Magic V2Ray</a>
+<a href="magicv2ray://add-provider?url=example.com&remark=My%20VPN">Add to Fox V2Ray</a>
 
 <script>
   const sub = 'https://example.com/sub/USER_TOKEN';
@@ -69,7 +69,7 @@ magicv2ray://install-sub?url=https%3A%2F%2Fexample.com%2Fsub%2Ftoken
 
 ## Connect from other apps and websites
 
-Any app or website can ask Re Magic V2Ray to route traffic through a server for a while. The server is **temporary**: your own nodes are not touched, and ending the connection brings your previously selected node back (running again if it was running before).
+Any app or website can ask Fox V2Ray to route traffic through a server for a while. The server is **temporary**: your own nodes are not touched, and ending the connection brings your previously selected node back (running again if it was running before).
 
 | How | Format |
 |---|---|
@@ -107,7 +107,7 @@ sendOrderedBroadcast(i, null, new BroadcastReceiver() {
 Android 11+: add `<queries><package android:name="com.seleneling.proxy"/></queries>` to your manifest.
 
 ```json
-{ "app": "Re Magic V2Ray", "package": "com.seleneling.proxy", "versionName": "v2.5-alpha", "versionCode": 192, "mode": "root",
+{ "app": "Fox V2Ray", "package": "com.seleneling.proxy", "versionName": "v2.5-alpha", "versionCode": 192, "mode": "root",
   "api": { "level": 3,
            "actions": ["com.seleneling.proxy.action.CONNECT", "...DISCONNECT", "...GET_INFO"],
            "schemes": ["magicv2ray://connect", "magicv2ray://disconnect"],
@@ -129,7 +129,7 @@ Android 11+: add `<queries><package android:name="com.seleneling.proxy"/></queri
 | `state` / `connected` | `"connected"` / `"disconnected"` and `true` / `false` |
 | `reason` | `started`, `session_started`, `session_ended` (the external session ended), `stopped`, `error`, `crashed` |
 | `session`, `sessionName`, `caller` | an external session is involved / its name / the package that started it |
-| `mode`, `time`, `seq` | `root` / `nonroot`, epoch ms, counter (per process of Re Magic V2Ray) |
+| `mode`, `time`, `seq` | `root` / `nonroot`, epoch ms, counter (per process of Fox V2Ray) |
 
 ```java
 registerReceiver(new BroadcastReceiver() {
@@ -143,7 +143,7 @@ registerReceiver(new BroadcastReceiver() {
 - Observer instead of a receiver: `registerContentObserver(Uri.parse("content://com.seleneling.proxy.api/state"), false, observer)`, then read `getState`.
 - A disconnect is announced after 2 s if the engine is still down, so a restart or reload does not look like a disconnect. Ending a session is announced at once.
 - Root mode: the service tells the app through `am broadcast ... ENGINE_CHANGED`, which makes it re-read the real status. The same broadcast from anyone else can do no more than that.
-- If the Re Magic V2Ray process is killed in non-root mode the VPN dies with it and nothing can be sent: poll `getState` when it matters.
+- If the Fox V2Ray process is killed in non-root mode the VPN dies with it and nothing can be sent: poll `getState` when it matters.
 
 ### Nodes and special connect uris (API level 2, apps only)
 
@@ -207,25 +207,25 @@ am start -a com.seleneling.proxy.action.CONNECT -p com.seleneling.proxy \
 am start -a com.seleneling.proxy.action.DISCONNECT -p com.seleneling.proxy
 ```
 
-A shell cannot receive `STATE_CHANGED`, so poll the info instead. This script checks the API level, then reports every change until Re Magic V2Ray disconnects:
+A shell cannot receive `STATE_CHANGED`, so poll the info instead. This script checks the API level, then reports every change until Fox V2Ray disconnects:
 
 ```sh
 #!/data/data/com.termux/files/usr/bin/sh
 info() { am broadcast -a com.seleneling.proxy.action.GET_INFO -p com.seleneling.proxy 2>/dev/null \
          | sed -n 's/.*data="\(.*\)".*/\1/p'; }
 J=$(info)
-[ -n "$J" ] || { echo "Re Magic V2Ray is not installed or too old (no API level 1)"; exit 1; }
-echo "$J" | jq -r '"Re Magic V2Ray \(.versionName), API \(.api.level), \(.mode)"'
+[ -n "$J" ] || { echo "Fox V2Ray is not installed or too old (no API level 1)"; exit 1; }
+echo "$J" | jq -r '"Fox V2Ray \(.versionName), API \(.api.level), \(.mode)"'
 last=
 while sleep 2; do
   c=$(info | jq -r '.state.connected')
   [ "$c" = "$last" ] || { echo "connected=$c"; last=$c; }
   [ "$c" = "false" ] && break
 done
-echo "Re Magic V2Ray disconnected"
+echo "Fox V2Ray disconnected"
 ```
 
-Notes: `am start` from the background needs the "Display over other apps" permission for Termux on Android 10+. Whether Re Magic V2Ray can identify Termux as the caller (and so offer "Always trust") depends on what Android reports for `am`; an unknown caller is always confirmed. Install `jq` with `pkg install jq`.
+Notes: `am start` from the background needs the "Display over other apps" permission for Termux on Android 10+. Whether Fox V2Ray can identify Termux as the caller (and so offer "Always trust") depends on what Android reports for `am`; an unknown caller is always confirmed. Install `jq` with `pkg install jq`.
 
 ### Temporary settings (`overrides`)
 
@@ -265,7 +265,7 @@ Besides a node, `connect` can carry an `overrides` parameter that **temporarily 
 
 `api.level` is `3` when the features `overrides_unlimited`, `overrides_uri` and `custom_assets` are present. Everything above keeps working unchanged.
 
-**1. No limit on rules and hosts.** `routing.rules` and `hosts.entries` accept any number of entries, each host any number of addresses, and a rule's `domain` / `ip` may be a comma separated string **or a JSON array of strings** (a long list is simply written as an array). A rule may also carry `sourceIP` (where the connection comes from: IPs / CIDRs, comma separated string or JSON array, e.g. the clients of your hotspot) and `sourcePort` (a port or range such as `1000-2000`); they are matched together with the other conditions of the rule. A rule may also carry `process`: a list of Android package names (comma separated string or JSON array; the token `__unknown_apps__` matches apps Re Magic V2Ray cannot resolve) that the rule applies to. Packages are resolved to UIDs on the device; a rule whose apps are not installed is dropped rather than widened to all traffic. What remains is a ceiling on bytes, because an intent cannot carry more than about 1 MB and a phone has limited memory:
+**1. No limit on rules and hosts.** `routing.rules` and `hosts.entries` accept any number of entries, each host any number of addresses, and a rule's `domain` / `ip` may be a comma separated string **or a JSON array of strings** (a long list is simply written as an array). A rule may also carry `sourceIP` (where the connection comes from: IPs / CIDRs, comma separated string or JSON array, e.g. the clients of your hotspot) and `sourcePort` (a port or range such as `1000-2000`); they are matched together with the other conditions of the rule. A rule may also carry `process`: a list of Android package names (comma separated string or JSON array; the token `__unknown_apps__` matches apps Fox V2Ray cannot resolve) that the rule applies to. Packages are resolved to UIDs on the device; a rule whose apps are not installed is dropped rather than widened to all traffic. What remains is a ceiling on bytes, because an intent cannot carry more than about 1 MB and a phone has limited memory:
 
 | Where the overrides travel | Ceiling |
 |---|---|
@@ -392,7 +392,7 @@ A request can define extra outbounds that are **not** the node of the connection
 
 #### `overrides.traffic.dnsOutboundDomain`: DNS servers for the domain of an outbound
 
-The DNS servers used **only** to resolve the address an outbound is about to dial (the node's own domain, a chain hop, a custom outbound above), never an app's own queries. It is the same value as "DNS domain outbound" in the DNS settings, so it also drives the lookup Re Magic V2Ray does before it connects.
+The DNS servers used **only** to resolve the address an outbound is about to dial (the node's own domain, a chain hop, a custom outbound above), never an app's own queries. It is the same value as "DNS domain outbound" in the DNS settings, so it also drives the lookup Fox V2Ray does before it connects.
 
 ```json
 { "traffic": { "dnsOutboundDomain": "localdns, https://one.one.one.one/dns-query, 1.1.1.1" } }

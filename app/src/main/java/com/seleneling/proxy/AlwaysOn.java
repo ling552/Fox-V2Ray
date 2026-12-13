@@ -12,7 +12,7 @@ import org.json.JSONObject;
 
 /**
  * Android's "Always-on VPN" for the VpnService engine. The switch itself belongs to the system
- * (Settings > Network > VPN > gear icon next to Magic V2Ray); the app only has to answer when the
+ * (Settings > Network > VPN > gear icon next to Fox V2Ray); the app only has to answer when the
  * system starts {@link MagicVpnService} by itself (see its onStartCommand) and to show the state.
  */
 final class AlwaysOn {

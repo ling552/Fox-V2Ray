@@ -1,4 +1,4 @@
-# Re Magic V2Ray API
+# Fox V2Ray API
 
 [English](../API.md) | [Tiếng Việt](../vi/API.md) | [Русский](../ru/API.md) | [简体中文](../zh-CN/API.md) | [繁體中文（台灣）](./API.md) | [繁體中文（香港）](../zh-HK/API.md)
 
@@ -8,7 +8,7 @@
 
 ## 供應商深層連結
 
-Re Magic V2Ray 註冊了 `magicv2ray://` 與 `v2rayng://` 兩種 scheme。VPN 業者可以把這些連結放在網站或機器人訊息中，讓客戶一鍵完成設定。從應用程式外部開啟的連結在新增任何內容之前都會請使用者確認；只有供應商自己的迷你瀏覽器內的「同步」連結才會直接匯入。
+Fox V2Ray 註冊了 `magicv2ray://` 與 `v2rayng://` 兩種 scheme。VPN 業者可以把這些連結放在網站或機器人訊息中，讓客戶一鍵完成設定。從應用程式外部開啟的連結在新增任何內容之前都會請使用者確認；只有供應商自己的迷你瀏覽器內的「同步」連結才會直接匯入。
 
 ### 新增供應商本身：`magicv2ray://add-provider`
 
@@ -55,7 +55,7 @@ magicv2ray://install-sub?url=https%3A%2F%2Fexample.com%2Fsub%2Ftoken
 ### 供應商網站範例程式碼
 
 ```html
-<a href="magicv2ray://add-provider?url=example.com&remark=My%20VPN">加入 Re Magic V2Ray</a>
+<a href="magicv2ray://add-provider?url=example.com&remark=My%20VPN">加入 Fox V2Ray</a>
 
 <script>
   const sub = 'https://example.com/sub/USER_TOKEN';
@@ -69,7 +69,7 @@ magicv2ray://install-sub?url=https%3A%2F%2Fexample.com%2Fsub%2Ftoken
 
 ## 從其他應用程式與網站連線
 
-任何應用程式或網站都可以請求 Re Magic V2Ray 在一段時間內讓流量經過某個伺服器。該伺服器是**暫時**的：你自己的節點不會被更動，結束連線後會恢復你先前選擇的節點（若先前正在執行，則會重新執行）。
+任何應用程式或網站都可以請求 Fox V2Ray 在一段時間內讓流量經過某個伺服器。該伺服器是**暫時**的：你自己的節點不會被更動，結束連線後會恢復你先前選擇的節點（若先前正在執行，則會重新執行）。
 
 | 方式 | 格式 |
 |---|---|
@@ -107,7 +107,7 @@ sendOrderedBroadcast(i, null, new BroadcastReceiver() {
 Android 11+：請在呼叫端應用程式的 manifest 中加入 `<queries><package android:name="com.seleneling.proxy"/></queries>`。
 
 ```json
-{ "app": "Re Magic V2Ray", "package": "com.seleneling.proxy", "versionName": "v2.5-alpha", "versionCode": 192, "mode": "root",
+{ "app": "Fox V2Ray", "package": "com.seleneling.proxy", "versionName": "v2.5-alpha", "versionCode": 192, "mode": "root",
   "api": { "level": 4,
            "actions": ["com.seleneling.proxy.action.CONNECT", "...DISCONNECT", "...GET_INFO"],
            "schemes": ["magicv2ray://connect", "magicv2ray://disconnect"],
@@ -122,7 +122,7 @@ Android 11+：請在呼叫端應用程式的 manifest 中加入 `<queries><packa
 
 | 欄位 | 意義 |
 |---|---|
-| `versionName`、`versionCode` | 目前安裝的 Re Magic V2Ray 版本 |
+| `versionName`、`versionCode` | 目前安裝的 Fox V2Ray 版本 |
 | `mode` | `root` 或 `nonroot` |
 | `api.level` | 每當 API 新增了其他應用程式需要檢測的內容時遞增 |
 | `api.actions`、`schemes`、`extras`、`overrides` | 支援的 action、深層連結、extras 以及 `overrides` 分組 |
@@ -142,7 +142,7 @@ Android 11+：請在呼叫端應用程式的 manifest 中加入 `<queries><packa
 | `reason` | `started`、`session_started`、`session_ended`（外部工作階段已結束）、`stopped`（正常停止）、`error`（引擎錯誤、VPN 權限遺失）、`crashed` |
 | `session`、`sessionName`、`caller` | 是否涉及外部工作階段 / 工作階段名稱 / 發起工作階段的應用程式套件名稱 |
 | `mode` | `root` 或 `nonroot` |
-| `time`、`seq` | 時間（epoch ms）與序號，在每個 Re Magic V2Ray 程序內遞增 |
+| `time`、`seq` | 時間（epoch ms）與序號，在每個 Fox V2Ray 程序內遞增 |
 
 ```java
 registerReceiver(new BroadcastReceiver() {
@@ -154,11 +154,11 @@ registerReceiver(new BroadcastReceiver() {
 }, new IntentFilter("com.seleneling.proxy.event.STATE_CHANGED"), Context.RECEIVER_EXPORTED);
 ```
 
-- **誰能收到**：任何應用程式在執行時期註冊的 receiver（`registerReceiver`）都會將其作為一般廣播收到；擁有該工作階段的應用程式可能會收到同一事件兩次，請依 `seq` + `time` 去除重複。發起外部工作階段的應用程式還會被**明確**投遞，因此在 manifest 中宣告的 receiver 也能收到。對於在 Android 14 以下透過 `sendBroadcast` 發起的工作階段，Re Magic V2Ray 無從得知呼叫端是哪個應用程式，請使用執行時期註冊的 receiver 或下方的 observer。
+- **誰能收到**：任何應用程式在執行時期註冊的 receiver（`registerReceiver`）都會將其作為一般廣播收到；擁有該工作階段的應用程式可能會收到同一事件兩次，請依 `seq` + `time` 去除重複。發起外部工作階段的應用程式還會被**明確**投遞，因此在 manifest 中宣告的 receiver 也能收到。對於在 Android 14 以下透過 `sendBroadcast` 發起的工作階段，Fox V2Ray 無從得知呼叫端是哪個應用程式，請使用執行時期註冊的 receiver 或下方的 observer。
 - **用 observer 取代 receiver**：`registerContentObserver(Uri.parse("content://com.seleneling.proxy.api/state"), false, observer)`，被回呼時再讀取 `getState`。
 - **通知時機**：只有在 2 秒後引擎仍處於關閉狀態時才會通知中斷，因此重新啟動或重新載入（切換節點、變更設定）不會被視為中斷。外部工作階段結束（`session_ended`）會立即通知。如果啟動失敗且先前並未在執行，則不產生事件。
 - **Root 模式**：Root 服務透過 `am broadcast ... ENGINE_CHANGED` 通知應用程式，應用程式重新讀取真實狀態後再發出事件。該廣播的內容不被信任，因此其他應用程式偽造傳送也只會讓應用程式重新檢查狀態。如此同樣能捕捉當機以及來自 shell 的停止指令。
-- **限制**：在非 Root 模式下，如果 Re Magic V2Ray 程序被系統終止，VPN 也會隨之結束，無法傳送任何事件。若此事很重要，請定期呼叫 `getState`。
+- **限制**：在非 Root 模式下，如果 Fox V2Ray 程序被系統終止，VPN 也會隨之結束，無法傳送任何事件。若此事很重要，請定期呼叫 `getState`。
 - **隱私**：事件與 info 只包含狀態，不含伺服器位址、節點 uri 或設定。
 
 ### 節點與特殊 connect uri（API level 2，僅限應用程式）
@@ -223,25 +223,25 @@ am start -a com.seleneling.proxy.action.CONNECT -p com.seleneling.proxy \
 am start -a com.seleneling.proxy.action.DISCONNECT -p com.seleneling.proxy
 ```
 
-shell 收不到 `STATE_CHANGED`，所以請輪詢 info。下面的指令碼會檢查 API level，然後在每次狀態變化時回報，直到 Re Magic V2Ray 中斷：
+shell 收不到 `STATE_CHANGED`，所以請輪詢 info。下面的指令碼會檢查 API level，然後在每次狀態變化時回報，直到 Fox V2Ray 中斷：
 
 ```sh
 #!/data/data/com.termux/files/usr/bin/sh
 info() { am broadcast -a com.seleneling.proxy.action.GET_INFO -p com.seleneling.proxy 2>/dev/null \
          | sed -n 's/.*data="\(.*\)".*/\1/p'; }
 J=$(info)
-[ -n "$J" ] || { echo "Re Magic V2Ray 未安裝或版本過舊（沒有 API level 1）"; exit 1; }
-echo "$J" | jq -r '"Re Magic V2Ray \(.versionName), API \(.api.level), \(.mode)"'
+[ -n "$J" ] || { echo "Fox V2Ray 未安裝或版本過舊（沒有 API level 1）"; exit 1; }
+echo "$J" | jq -r '"Fox V2Ray \(.versionName), API \(.api.level), \(.mode)"'
 last=
 while sleep 2; do
   c=$(info | jq -r '.state.connected')
   [ "$c" = "$last" ] || { echo "connected=$c"; last=$c; }
   [ "$c" = "false" ] && break
 done
-echo "Re Magic V2Ray 已中斷連線"
+echo "Fox V2Ray 已中斷連線"
 ```
 
-注意：從 Android 10 起，在背景執行 `am start` 需要為 Termux 授予「顯示在其他應用程式上層」權限。Re Magic V2Ray 能否將 Termux 識別為呼叫端（從而提供「一律信任」），取決於 Android 為 `am` 回報的資訊；未知的呼叫端一律需要確認。請使用 `pkg install jq` 安裝 `jq`。
+注意：從 Android 10 起，在背景執行 `am start` 需要為 Termux 授予「顯示在其他應用程式上層」權限。Fox V2Ray 能否將 Termux 識別為呼叫端（從而提供「一律信任」），取決於 Android 為 `am` 回報的資訊；未知的呼叫端一律需要確認。請使用 `pkg install jq` 安裝 `jq`。
 
 ### 暫時設定（`overrides`）
 
@@ -408,7 +408,7 @@ startActivity(i);
 
 #### `overrides.traffic.dnsOutboundDomain`: outbound 網域的 DNS 伺服器
 
-**僅**用於解析 outbound 即將連線的位址（節點本身的網域、鏈中的某一跳、上面的自訂 outbound）的 DNS 伺服器，絕不用於應用程式自己的查詢。它與 DNS 設定中的「DNS domain outbound」是同一個值，因此也決定 Re Magic V2Ray 在連線之前所做的解析。
+**僅**用於解析 outbound 即將連線的位址（節點本身的網域、鏈中的某一跳、上面的自訂 outbound）的 DNS 伺服器，絕不用於應用程式自己的查詢。它與 DNS 設定中的「DNS domain outbound」是同一個值，因此也決定 Fox V2Ray 在連線之前所做的解析。
 
 ```json
 { "traffic": { "dnsOutboundDomain": "localdns, https://one.one.one.one/dns-query, 1.1.1.1" } }

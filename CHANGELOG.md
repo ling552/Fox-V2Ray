@@ -1,4 +1,28 @@
-# Re Magic V2Ray v6.2.11 Release Notes
+# Fox V2Ray v6.3.0 Release Notes
+
+This is the first **formal** release under the new name. The app, the module and the repository are
+now **Fox V2Ray** (`ling552/Fox-V2Ray`); the original project, its copyright notices and the GPL-3.0
+licence are unchanged and still credited at the bottom of the README.
+
+## What changed
+
+- **Name and identity.** App label, window title, notification names, welcome/setup screens, module
+  name, README and docs all say Fox V2Ray. Every link points at `github.com/ling552/Fox-V2Ray`.
+- **App icon is 图一.** Legacy, round and adaptive icons (background/foreground/monochrome layers) are
+  generated from the supplied illustration.
+- **Quick Settings icon is 图二.** The Control Center tile now uses the supplied line drawing as its
+  alpha mask; the same drawing is used for the Android 13+ themed (monochrome) icon.
+- **File names.** Release assets are `fox_v2ray-<version>-<abi>.apk` and
+  `fox_v2ray-<version>-universal.zip`. `update.json` points at v6.3.0.
+
+## What deliberately did not change
+
+The package id `com.seleneling.proxy`, the Magisk module id `magic_v2ray` and the data directory
+`/data/adb/magic_v2ray` stay as they are: changing them would install a second app, orphan every
+profile and leave the old module running beside the new one. They are internal identities, not the
+product name; upgrading from 6.2.x keeps all settings and nodes.
+
+# Fox V2Ray v6.2.11 Release Notes
 
 ## Why switching still did nothing after v6.2.10
 
@@ -26,7 +50,7 @@ If you flashed v6.2.10 and tested right away, you were still talking to the prev
 Flashing this zip is what fixes an already-stuck device; installing only the APK keeps the
 compatibility mode from 6.2.10 and changes nothing about the daemon.
 
-# Re Magic V2Ray v6.2.10 Release Notes
+# Fox V2Ray v6.2.10 Release Notes
 
 ## Switching nodes works again with a 6.2.8-or-older module
 
@@ -51,7 +75,7 @@ compatibility mode from 6.2.10 and changes nothing about the daemon.
 If the module is already on v6.2.9 or newer, nothing changes: the page keeps writing `config.v3.json`
 without marks, and the uid bypass is used.
 
-# Re Magic V2Ray v6.2.9 Release Notes
+# Fox V2Ray v6.2.9 Release Notes
 
 Upstream shipped v7.0 while this fork was at 6.2.8. Everything below was ported onto the fork's own
 tree (package `com.seleneling.proxy`, this fork's UI, its release pipeline); nothing was merged blindly.
@@ -95,10 +119,10 @@ tree (package `com.seleneling.proxy`, this fork's UI, its release pipeline); not
 ## Kept from this fork
 
 - The AnyTLS outbound (v6.2.7), the `insecure=1` / `allowInsecure` pipeline with the post-load capability
-  gate (v6.2.8), the traffic page with the "never entered the tunnel" share, the Re Magic V2Ray UI, icon
+  gate (v6.2.8), the traffic page with the "never entered the tunnel" share, the Fox V2Ray UI, icon
   set and version scheme (pre-release bumps only the third number).
 
-# Re Magic V2Ray v6.2.0 Release Notes
+# Fox V2Ray v6.2.0 Release Notes
 
 ## Look
 
@@ -110,7 +134,7 @@ tree (package `com.seleneling.proxy`, this fork's UI, its release pipeline); not
 - **Flashing the module updates the app too.** `customize.sh` ran `pm install -r` and never looked at the answer, so a refused install was indistinguishable from a successful flash, and a running app kept its old classes in memory even when the install worked. The script now stops the app first, installs with `-r -d --user 0` (data kept), falls back to `cmd package install` when `pm` refuses, reads the version code back, and says which of those happened. If the zip carries the build that is already installed, it says so instead of pretending.
 - **The in-app update can download again.** The app is a proxy, and its own sockets went out directly: on a network where GitHub is blocked the browser could fetch an update the app never could, and a 67 MB APK that stalled was thrown away and started from zero. Downloads now go through the engine's loopback SOCKS inbound while it is running (direct as the second route), resume from the part file with `Range`, survive a 60 s read timeout, and keep the partial file so the next mirror continues where the last one stopped.
 
-# Re Magic V2Ray v6.1.0 Release Notes
+# Fox V2Ray v6.1.0 Release Notes
 
 ## Header
 
@@ -127,7 +151,7 @@ tree (package `com.seleneling.proxy`, this fork's UI, its release pipeline); not
 
 - **Releases are built and signed by GitHub Actions.** Pushing a `v*` tag runs `.github/workflows/release.yml`: JDK 17, Gradle 8.9, Go 1.27, NDK 23.1.7779620, SDK 35, the keystore from the repository's Actions secrets. The job verifies that every APK carries the release certificate (not the debug key) and publishes the checksums with the build, so a locally built, differently signed APK cannot be mistaken for a release.
 
-# Re Magic V2Ray v6.0 Release Notes
+# Fox V2Ray v6.0 Release Notes
 
 ## Security
 
@@ -154,4 +178,4 @@ tree (package `com.seleneling.proxy`, this fork's UI, its release pipeline); not
 
 ---
 
-[Click here for older release notes](https://github.com/ling552/Re-Magic-V2Ray/releases)
+[Click here for older release notes](https://github.com/ling552/Fox-V2Ray/releases)

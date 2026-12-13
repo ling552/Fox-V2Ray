@@ -578,7 +578,7 @@ let currentEditingHostDomain = null;
 // until the support group link is filled in (e.g. "https://t.me/yourgroup").
 const ABOUT_AUTHOR_GITHUB = "ling552";
 const ABOUT_ORIGINAL_AUTHOR_GITHUB = "vincentng295";
-const ABOUT_REPO_URL = "https://github.com/ling552/Re-Magic-V2Ray";
+const ABOUT_REPO_URL = "https://github.com/ling552/Fox-V2Ray";
 const SUPPORT_TELEGRAM_URL = "";
 const ABOUT_LINKS = {
     author: `https://github.com/${ABOUT_AUTHOR_GITHUB}`,

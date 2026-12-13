@@ -21,7 +21,7 @@ import java.io.IOException;
 import java.io.InputStream;
 
 /**
- * Runs an approved external request (magicv2ray://connect, the CONNECT intent, ...) when Magic V2Ray has no
+ * Runs an approved external request (magicv2ray://connect, the CONNECT intent, ...) when Fox V2Ray has no
  * screen and no background activity, without ever showing {@link MainActivity}.
  *
  * <p>The config of a session is built by the WebUI (main.js / external.js), so the WebUI has to run. Until now

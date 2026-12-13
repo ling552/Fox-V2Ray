@@ -223,7 +223,7 @@ public class MagicVpnService extends VpnService {
      */
     private void openTun(JSONObject st, boolean routed) throws IOException {
         Builder b = new Builder();
-        b.setSession("Re Magic V2Ray");
+        b.setSession("Fox V2Ray");
         int mtu = st.optInt("mtu", 1350);
         b.setMtu(mtu >= 1280 && mtu <= 9000 ? mtu : 1350);
         boolean v6 = st.optBoolean("enableIPv6", false);

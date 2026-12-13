@@ -180,7 +180,7 @@ jobs:
           body: |
             Signed with the release key `${{ env.SIGNER_SHA256 }}`.
 
-            **Flashing the module:** `magic_v2ray-${{ inputs.tag || github.ref_name }}-universal.zip`
+            **Flashing the module:** `fox_v2ray-${{ inputs.tag || github.ref_name }}-universal.zip`
             in Magisk, KernelSU or APatch (Install from storage). It carries every
             ABI, so any device can use it.
 

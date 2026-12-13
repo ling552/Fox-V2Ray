@@ -1,4 +1,4 @@
-# Re Magic V2Ray API
+# Fox V2Ray API
 
 [English](../API.md) | [Tiếng Việt](./API.md) | [Русский](../ru/API.md) | [简体中文](../zh-CN/API.md) | [繁體中文（台灣）](../zh-TW/API.md) | [繁體中文（香港）](../zh-HK/API.md)
 
@@ -8,7 +8,7 @@
 
 ## Deep Link cho nhà cung cấp
 
-Re Magic V2Ray đăng ký hai scheme `magicv2ray://` và `v2rayng://`. Các nhà bán VPN có thể đặt link này trên website hoặc trong tin nhắn bot để khách hàng thiết lập chỉ bằng một chạm. Link mở từ bên ngoài app luôn hỏi người dùng xác nhận trước khi thêm; riêng link Đồng bộ bên trong mini trình duyệt của chính nhà cung cấp thì nhập thẳng.
+Fox V2Ray đăng ký hai scheme `magicv2ray://` và `v2rayng://`. Các nhà bán VPN có thể đặt link này trên website hoặc trong tin nhắn bot để khách hàng thiết lập chỉ bằng một chạm. Link mở từ bên ngoài app luôn hỏi người dùng xác nhận trước khi thêm; riêng link Đồng bộ bên trong mini trình duyệt của chính nhà cung cấp thì nhập thẳng.
 
 ### Tự thêm nhà cung cấp: `magicv2ray://add-provider`
 
@@ -55,7 +55,7 @@ magicv2ray://install-sub?url=https%3A%2F%2Fexample.com%2Fsub%2Ftoken
 ### Đoạn mã mẫu cho website nhà cung cấp
 
 ```html
-<a href="magicv2ray://add-provider?url=example.com&remark=My%20VPN">Thêm vào Re Magic V2Ray</a>
+<a href="magicv2ray://add-provider?url=example.com&remark=My%20VPN">Thêm vào Fox V2Ray</a>
 
 <script>
   const sub = 'https://example.com/sub/USER_TOKEN';
@@ -69,7 +69,7 @@ magicv2ray://install-sub?url=https%3A%2F%2Fexample.com%2Fsub%2Ftoken
 
 ## Kết nối từ ứng dụng và website khác
 
-Bất kỳ ứng dụng hoặc website nào cũng có thể yêu cầu Re Magic V2Ray đưa lưu lượng qua một máy chủ trong một lúc. Máy chủ này chỉ là **tạm thời**: node của bạn không bị đụng tới, và khi ngắt kết nối, node đã chọn trước đó được trả lại (chạy lại nếu trước đó đang chạy).
+Bất kỳ ứng dụng hoặc website nào cũng có thể yêu cầu Fox V2Ray đưa lưu lượng qua một máy chủ trong một lúc. Máy chủ này chỉ là **tạm thời**: node của bạn không bị đụng tới, và khi ngắt kết nối, node đã chọn trước đó được trả lại (chạy lại nếu trước đó đang chạy).
 
 | Cách | Định dạng |
 |---|---|
@@ -86,7 +86,7 @@ Bất kỳ ứng dụng hoặc website nào cũng có thể yêu cầu Re Magic 
 
 ### Thông tin và sự kiện trạng thái (API level 1)
 
-Ứng dụng khác có thể hỏi Re Magic V2Ray đang chạy phiên bản nào, hỗ trợ API gì, và được **báo khi proxy ngắt** (hoặc kết nối), bất kể ngắt bằng cách nào: app yêu cầu, Quick Settings tile, nút trên thông báo, crash, hoặc dừng từ root service.
+Ứng dụng khác có thể hỏi Fox V2Ray đang chạy phiên bản nào, hỗ trợ API gì, và được **báo khi proxy ngắt** (hoặc kết nối), bất kể ngắt bằng cách nào: app yêu cầu, Quick Settings tile, nút trên thông báo, crash, hoặc dừng từ root service.
 
 **1. Info** (version, API hỗ trợ, trạng thái hiện tại)
 
@@ -100,14 +100,14 @@ int apiLevel = b.getInt("apiLevel");      // ngoài ra có: versionName, version
 // B) Ordered broadcast: câu trả lời là JSON (result data) + extras json / versionName / apiLevel
 Intent i = new Intent("com.seleneling.proxy.action.GET_INFO").setPackage("com.seleneling.proxy");
 sendOrderedBroadcast(i, null, new BroadcastReceiver() {
-    @Override public void onReceive(Context c, Intent r) { String json = getResultData(); }   // null = chưa cài Re Magic V2Ray
+    @Override public void onReceive(Context c, Intent r) { String json = getResultData(); }   // null = chưa cài Fox V2Ray
 }, null, Activity.RESULT_CANCELED, null, null);
 ```
 
 Android 11+: thêm `<queries><package android:name="com.seleneling.proxy"/></queries>` vào manifest của app gọi.
 
 ```json
-{ "app": "Re Magic V2Ray", "package": "com.seleneling.proxy", "versionName": "v2.5-alpha", "versionCode": 192, "mode": "root",
+{ "app": "Fox V2Ray", "package": "com.seleneling.proxy", "versionName": "v2.5-alpha", "versionCode": 192, "mode": "root",
   "api": { "level": 3,
            "actions": ["com.seleneling.proxy.action.CONNECT", "...DISCONNECT", "...GET_INFO"],
            "schemes": ["magicv2ray://connect", "magicv2ray://disconnect"],
@@ -122,7 +122,7 @@ Android 11+: thêm `<queries><package android:name="com.seleneling.proxy"/></que
 
 | Trường | Ý nghĩa |
 |---|---|
-| `versionName`, `versionCode` | Phiên bản Re Magic V2Ray đang cài |
+| `versionName`, `versionCode` | Phiên bản Fox V2Ray đang cài |
 | `mode` | `root` hoặc `nonroot` |
 | `api.level` | Tăng lên mỗi khi API có thêm thứ app khác cần kiểm tra |
 | `api.actions`, `schemes`, `extras`, `overrides` | Các action, deep link, extras và nhóm `overrides` được hỗ trợ |
@@ -142,7 +142,7 @@ Nên kiểm tra `api.level` hoặc một tên trong `features` thay vì so sánh
 | `reason` | `started`, `session_started`, `session_ended` (phiên ngoài đã kết thúc), `stopped` (dừng bình thường), `error` (engine lỗi, mất quyền VPN), `crashed` |
 | `session`, `sessionName`, `caller` | Có phiên ngoài liên quan hay không / tên phiên / package của app đã bắt đầu phiên |
 | `mode` | `root` hoặc `nonroot` |
-| `time`, `seq` | Thời điểm (epoch ms) và số thứ tự, tăng dần theo mỗi tiến trình Re Magic V2Ray |
+| `time`, `seq` | Thời điểm (epoch ms) và số thứ tự, tăng dần theo mỗi tiến trình Fox V2Ray |
 
 ```java
 registerReceiver(new BroadcastReceiver() {
@@ -154,11 +154,11 @@ registerReceiver(new BroadcastReceiver() {
 }, new IntentFilter("com.seleneling.proxy.event.STATE_CHANGED"), Context.RECEIVER_EXPORTED);
 ```
 
-- **Ai nhận được**: receiver đăng ký lúc chạy (`registerReceiver`) của mọi app nhận như broadcast thường; app sở hữu phiên có thể nhận cùng một sự kiện hai lần, hãy loại trùng theo `seq` + `time`. App đã bắt đầu phiên ngoài còn được gửi **trực tiếp** nên khai báo receiver trong manifest cũng nhận được. Với phiên bắt đầu bằng `sendBroadcast` trên Android dưới 14, Re Magic V2Ray không biết app nào gọi, hãy dùng receiver đăng ký lúc chạy hoặc observer bên dưới.
+- **Ai nhận được**: receiver đăng ký lúc chạy (`registerReceiver`) của mọi app nhận như broadcast thường; app sở hữu phiên có thể nhận cùng một sự kiện hai lần, hãy loại trùng theo `seq` + `time`. App đã bắt đầu phiên ngoài còn được gửi **trực tiếp** nên khai báo receiver trong manifest cũng nhận được. Với phiên bắt đầu bằng `sendBroadcast` trên Android dưới 14, Fox V2Ray không biết app nào gọi, hãy dùng receiver đăng ký lúc chạy hoặc observer bên dưới.
 - **Dùng observer thay cho receiver**: `registerContentObserver(Uri.parse("content://com.seleneling.proxy.api/state"), false, observer)`, khi được gọi thì đọc `getState`.
 - **Thời điểm báo**: ngắt chỉ được báo nếu sau 2 giây engine vẫn tắt, nên restart hoặc reload (đổi node, đổi cài đặt) không bị tính là ngắt. Kết thúc phiên ngoài (`session_ended`) được báo ngay. Khởi động thất bại khi trước đó chưa chạy thì không có sự kiện.
 - **Root mode**: root service gọi `am broadcast ... ENGINE_CHANGED` tới app, app đọc lại trạng thái thật rồi mới phát sự kiện. Nội dung broadcast đó không được tin, nên app khác gửi giả cũng chỉ khiến app kiểm tra lại trạng thái. Cách này cũng bắt được crash và lệnh dừng từ shell.
-- **Giới hạn**: ở non-root, nếu tiến trình Re Magic V2Ray bị hệ thống kill thì VPN chết theo và không gửi được sự kiện nào. Khi việc này quan trọng, hãy gọi `getState` định kỳ.
+- **Giới hạn**: ở non-root, nếu tiến trình Fox V2Ray bị hệ thống kill thì VPN chết theo và không gửi được sự kiện nào. Khi việc này quan trọng, hãy gọi `getState` định kỳ.
 - **Riêng tư**: sự kiện và info chỉ có trạng thái, không có địa chỉ server, uri node hay cài đặt.
 
 ### Node và các uri connect đặc biệt (API level 2, chỉ dành cho ứng dụng)
@@ -223,25 +223,25 @@ am start -a com.seleneling.proxy.action.CONNECT -p com.seleneling.proxy \
 am start -a com.seleneling.proxy.action.DISCONNECT -p com.seleneling.proxy
 ```
 
-Shell không nhận được `STATE_CHANGED`, nên hãy poll info. Script dưới đây kiểm tra API level, rồi báo mỗi lần trạng thái đổi cho tới khi Re Magic V2Ray ngắt:
+Shell không nhận được `STATE_CHANGED`, nên hãy poll info. Script dưới đây kiểm tra API level, rồi báo mỗi lần trạng thái đổi cho tới khi Fox V2Ray ngắt:
 
 ```sh
 #!/data/data/com.termux/files/usr/bin/sh
 info() { am broadcast -a com.seleneling.proxy.action.GET_INFO -p com.seleneling.proxy 2>/dev/null \
          | sed -n 's/.*data="\(.*\)".*/\1/p'; }
 J=$(info)
-[ -n "$J" ] || { echo "Re Magic V2Ray chưa cài hoặc quá cũ (không có API level 1)"; exit 1; }
-echo "$J" | jq -r '"Re Magic V2Ray \(.versionName), API \(.api.level), \(.mode)"'
+[ -n "$J" ] || { echo "Fox V2Ray chưa cài hoặc quá cũ (không có API level 1)"; exit 1; }
+echo "$J" | jq -r '"Fox V2Ray \(.versionName), API \(.api.level), \(.mode)"'
 last=
 while sleep 2; do
   c=$(info | jq -r '.state.connected')
   [ "$c" = "$last" ] || { echo "connected=$c"; last=$c; }
   [ "$c" = "false" ] && break
 done
-echo "Re Magic V2Ray đã ngắt"
+echo "Fox V2Ray đã ngắt"
 ```
 
-Lưu ý: từ Android 10, `am start` chạy nền cần cấp cho Termux quyền "Hiển thị trên các ứng dụng khác". Re Magic V2Ray có nhận ra Termux là app gọi (để hiện "Luôn tin cậy") hay không tùy thứ Android báo cho `am`; app gọi không xác định thì luôn phải xác nhận. Cài `jq` bằng `pkg install jq`.
+Lưu ý: từ Android 10, `am start` chạy nền cần cấp cho Termux quyền "Hiển thị trên các ứng dụng khác". Fox V2Ray có nhận ra Termux là app gọi (để hiện "Luôn tin cậy") hay không tùy thứ Android báo cho `am`; app gọi không xác định thì luôn phải xác nhận. Cài `jq` bằng `pkg install jq`.
 
 ### Thiết lập tạm (`overrides`)
 
@@ -408,7 +408,7 @@ Request có thể khai báo thêm các outbound **không phải** node của k�
 
 #### `overrides.traffic.dnsOutboundDomain`: DNS phân giải domain của outbound
 
-Các DNS server dùng **chỉ** để phân giải địa chỉ mà outbound sắp kết nối (domain của chính node, hop của chuỗi, outbound tùy chỉnh ở trên), không bao giờ cho truy vấn của app. Đây cũng là giá trị "DNS domain outbound" trong thiết lập DNS, nên nó cũng quyết định lượt tra cứu Re Magic V2Ray làm trước khi kết nối.
+Các DNS server dùng **chỉ** để phân giải địa chỉ mà outbound sắp kết nối (domain của chính node, hop của chuỗi, outbound tùy chỉnh ở trên), không bao giờ cho truy vấn của app. Đây cũng là giá trị "DNS domain outbound" trong thiết lập DNS, nên nó cũng quyết định lượt tra cứu Fox V2Ray làm trước khi kết nối.
 
 ```json
 { "traffic": { "dnsOutboundDomain": "localdns, https://one.one.one.one/dns-query, 1.1.1.1" } }
