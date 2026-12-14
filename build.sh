@@ -303,6 +303,35 @@ build_helper() {
     echo "    built ${dest}/xhuskydg_helper ($(du -h "${dest}/xhuskydg_helper" | cut -f1))"
 }
 
+# The eBPF object is compiled by clang's BPF backend, and the backend's 512-byte stack
+# accounting is what decides whether kern/tc_redirect.bpf.c compiles at all. NDK 23.1 ships
+# clang 12, whose BPF backend reports that file as overflowing the limit and stops the whole
+# build ("Looks like the BPF stack limit of 512 bytes is exceeded"); LLVM 17+ colours the
+# slots and fits. So this one object gets a side-by-side NDK when the pinned one is too old —
+# the app chain keeps the NDK it was verified against. MV_BPF_NDK points at an NDK directly,
+# MV_BPF_NDK_PACKAGE overrides which one sdkmanager installs.
+bpf_ndk() {
+    local ndk; ndk=$(find_ndk)
+    [[ -n "${MV_BPF_NDK:-}" ]] && { echo "$MV_BPF_NDK"; return; }
+    local clang major=0
+    clang=$(ls "$ndk"/toolchains/llvm/prebuilt/*/bin/clang 2>/dev/null | head -n1)
+    [[ -n "$clang" ]] && major=$("$clang" --version 2>/dev/null | sed -n '1s/.*[Cc]lang version \([0-9][0-9]*\).*/\1/p')
+    [[ "${major:-0}" -ge 17 ]] && { echo "$ndk"; return; }
+    local pkg="${MV_BPF_NDK_PACKAGE:-ndk;27.2.12479018}"
+    local sdk; sdk=$(cd "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$ndk/../..}}" && pwd)
+    local dir="$sdk/ndk/${pkg#ndk;}"
+    if ! ls "$dir"/toolchains/llvm/prebuilt/*/bin/clang >/dev/null 2>&1; then
+        local sm="$sdk/cmdline-tools/latest/bin/sdkmanager"
+        [[ -x "$sm" ]] || sm=$(ls "$sdk"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | tail -n1)
+        [[ -x "$sm" ]] || { echo "clang $major cannot compile the eBPF object and no sdkmanager is available to install ${pkg}" >&2; exit 1; }
+        echo "==> clang $major cannot compile the eBPF object; installing ${pkg} next to it" >&2
+        yes | "$sm" --sdk_root="$sdk" --install "$pkg" >&2
+    fi
+    ls "$dir"/toolchains/llvm/prebuilt/*/bin/clang >/dev/null 2>&1 || {
+        echo "${pkg} did not provide a toolchain at $dir" >&2; exit 1; }
+    echo "$dir"
+}
+
 # bpf2socks (Asterisk4Magisk, GPL-3.0) — userspace bridge plus the tc eBPF object for the
 # experimental root engine. Vendored under native/bpf2socks; its Makefile cross-compiles
 # each ABI with the NDK clang, so nothing is pulled from the network here.
@@ -317,7 +346,8 @@ build_bpf2socks() {
         echo "==> module/bin/${arch}/bpf2socks is up to date, skipping build"
         return
     fi
-    local ndk; ndk=$(find_ndk)
+    local ndk; ndk=$(bpf_ndk)
+    ndk=$(realpath "$ndk")   # make -C changes directory
     echo "==> building bpf2socks for ${arch} (NDK: ${ndk})"
     rm -rf "native/bpf2socks/build/android/${arch}"
     # The Makefile gates its whole NDK block on $(filter android,$(MAKECMDGOALS)), so the
