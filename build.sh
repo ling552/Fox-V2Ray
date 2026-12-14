@@ -632,6 +632,7 @@ build_apk() {
 FORCE_UPDATE_XRAY=0
 FORCE_UPDATE_HELPER=0
 FORCE_UPDATE_BPF=0
+PREPARE=0
 # xtables lock file netd uses (compiled into the service daemon); differs per ROM.
 MV_XTABLES_LOCK="${MV_XTABLES_LOCK:-/system/etc/xtables.lock}"
 # BoringSSL release (vvb2060 prefab AAR on Maven Central) linked into the curl applet.
@@ -642,7 +643,8 @@ for a in "$@"; do
         --update-xray)     FORCE_UPDATE_XRAY=1 ;;
         --update-helper)   FORCE_UPDATE_HELPER=1 ;;
         --update-bpf)      FORCE_UPDATE_BPF=1 ;;
-        *) echo "usage: $0 [--update-xray] [--update-helper] [--update-bpf]" >&2; exit 2 ;;
+        --prepare)         PREPARE=1 ;;
+        *) echo "usage: $0 [--prepare] [--update-xray] [--update-helper] [--update-bpf]" >&2; exit 2 ;;
     esac
 done
 
