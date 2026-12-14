@@ -4098,13 +4098,15 @@ header h1 {
 
 
 /* ---- Page motion --------------------------------------------------------- */
-/* Transform + opacity only: animating filter: blur() over a page that holds
-   backdrop-filter cards repaints the whole page every frame, which is what made
-   entering the heavier tabs (the app list) stutter on a phone. */
-.tab-content.active { animation: mvPageIn .3s cubic-bezier(.2, 0, 0, 1) both; }
+/* Opacity only. The transform that used to ride along (translateY(12px)) moved the
+   whole page while the sticky bar above it stayed put, so every page appeared to
+   jump into place on open — most visibly on a page that was already scrolled, where
+   the two motions stacked. A fade reads as the page arriving; a slide read as the
+   screen lurching. */
+.tab-content.active { animation: mvPageIn .18s cubic-bezier(.2, 0, 0, 1) both; }
 @keyframes mvPageIn {
-    from { opacity: 0; transform: translateY(12px); }
-    to   { opacity: 1; transform: none; }
+    from { opacity: 0; }
+    to   { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .tab-content.active { animation: none; } }
 

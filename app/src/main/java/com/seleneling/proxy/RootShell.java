@@ -50,8 +50,14 @@ final class RootShell {
         }
     }
 
-    /** Upper bound on simultaneously open root shells (= `su` processes). */
-    private static final int MAX_SHELLS = 3;
+    /**
+     * Upper bound on simultaneously open root shells (= `su` processes). The UI's probe gate
+     * ({@code PROBE_EXEC_CONCURRENCY}, two) sits below this on purpose: a whole-category
+     * latency run keeps its scripts in flight and still leaves shells free for the status
+     * badge, the traffic counters and the latency tick. At three, those polls queued behind
+     * the batch and the screen stopped updating for as long as the run lasted.
+     */
+    private static final int MAX_SHELLS = 5;
     /** How long to wait for a root shell to open; covers the root manager's grant prompt. */
     private static final long OPEN_TIMEOUT_S = 90;
 

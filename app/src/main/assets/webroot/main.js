@@ -108,25 +108,66 @@ function hideLoading() {
     }
 }
  
-function execShell(command, callback) {
+function execShell(command, callback, opts) {
     if (typeof ksu === "object" && typeof ksu.exec === "function") {
         const cbId = `cb_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
         window[cbId] = (errno, stdout, stderr) => {
             delete window[cbId];
             if (callback) callback(stdout.trim(), stderr.trim(), errno);
         };
-        ksu.exec(command, "{}", cbId);
+        let options = "{}";
+        if (opts && typeof opts.timeoutMs === 'number' && opts.timeoutMs > 0) {
+            options = JSON.stringify({ timeoutMs: Math.round(opts.timeoutMs) });
+        }
+        ksu.exec(command, options, cbId);
     } else {
         showToast("window.ksu not available", "error");
         if (callback) callback("ERROR", "", 1);
     }
 }
 
-function execShellAsync(cmd) {
+function execShellAsync(cmd, timeoutMs) {
     return new Promise((resolve) => {
         execShell(cmd, (output) => {
             resolve(output ? output.trim() : "");
-        });
+        }, timeoutMs ? { timeoutMs } : undefined);
+    });
+}
+
+// Shell work the latency tests do (DNS lookups, TCPing, the throwaway xray pair) goes
+// through this gate. A whole-category run issues hundreds of these at once and the bridge
+// serves them over a handful of long-lived root shells: ungated, the batch sat in front of
+// everything the page itself polls (status badge, traffic counters, the latency tick), so
+// the screen stopped updating for as long as the run lasted and read as frozen. Two at a
+// time keeps a batch moving and always leaves a shell free for the screen.
+const PROBE_EXEC_CONCURRENCY = 2;
+const PROBE_EXEC_TIMEOUT_MS = 25000;
+let _probeExecActive = 0;
+const _probeExecQueue = [];
+
+function _probeExec(cmd, timeoutMs) {
+    return new Promise((resolve) => {
+        const run = () => {
+            _probeExecActive++;
+            const limit = timeoutMs || PROBE_EXEC_TIMEOUT_MS;
+            let settled = false;
+            // The bridge answers a script that outlived its deadline with 124; this only
+            // covers a callback that never arrives at all, so a gate slot is never lost and
+            // the queue behind it keeps draining.
+            const watchdog = setTimeout(() => finish(''), limit + 5000);
+            function finish(out) {
+                if (settled) return;
+                settled = true;
+                clearTimeout(watchdog);
+                _probeExecActive--;
+                const next = _probeExecQueue.shift();
+                if (next) next();
+                resolve(out || '');
+            }
+            execShellAsync(cmd, limit).then(finish, () => finish(''));
+        };
+        if (_probeExecActive < PROBE_EXEC_CONCURRENCY) run();
+        else _probeExecQueue.push(run);
     });
 }
 // ---------------------------------------------------------------------------
@@ -545,7 +586,10 @@ function _collectDnsServerDomains(cfg) {
 function _dnsjsonQuery(domain, server) {
     return new Promise(resolve => {
         if (_isReservedLocalName(domain)) return resolve([]);   // never ask system DNS for these
-        execShell(`${shQuote(MODDIR + '/bin/xhuskydg_helper')} dnsjson ${shQuote(domain)} ${shQuote(server)}`, (out) => {
+        // Same gate as the rest of the probe path, plus a deadline: a resolver that never
+        // answers must not sit on one of the few root shells the whole UI shares.
+        _probeExec(`timeout 6 ${shQuote(MODDIR + '/bin/xhuskydg_helper')} dnsjson ` +
+            `${shQuote(domain)} ${shQuote(server)}`, 10000).then((out) => {
             try {
                 const j = JSON.parse(out);
                 if (!j || j.error) return resolve([]);
@@ -553,7 +597,7 @@ function _dnsjsonQuery(domain, server) {
             } catch (e) {
                 resolve([]);
             }
-        });
+        }, () => resolve([]));
     });
 }
 
@@ -1285,8 +1329,20 @@ function _setStatusBadge(text, nodeName, isExternal = false) {
     }
 }
 
+let _statusBusy = false, _statusBusyTimer = 0;
 function updateStatusDisplay() {
+    // A status read still out means another one has nothing new to say. Without this the
+    // badge refresh fired from every tab switch and foreground stacked shells on each
+    // other, and it was the badge that visibly stopped answering during a latency run.
+    if (_statusBusy) return;
+    _statusBusy = true;
+    // The bridge always answers (a timed-out script comes back as code 124), but if a
+    // crash lost the callback the badge would stay frozen for good: drop the flag anyway.
+    clearTimeout(_statusBusyTimer);
+    _statusBusyTimer = setTimeout(() => { _statusBusy = false; }, 10000);
     execShell(`${MODDIR}/bin/xhuskydg_helper proxy_control status`, (status, stderr, errno) => {
+        clearTimeout(_statusBusyTimer);
+        _statusBusy = false;
         const badge = document.getElementById('service-status');
         const s = status || 'stopped';
         // "RUNNING - <name>" while an external session (magicv2ray://connect) is on
@@ -4764,15 +4820,55 @@ function _syncBottomNav(tabId) {
     if (back) back.style.display = PAGE_BACK_TARGET[tabId] ? 'flex' : 'none';
 }
 
+// Every page opens at its own top. Without this the newly shown page inherits the
+// scroll position of the page it replaces: a longer page then leaves you halfway
+// down something you just opened, and a shorter one has that position clamped away
+// in a single step — both were being read back into --p, which is what made screens
+// appear to jump the moment they opened.
+// Set while a page swap is in progress: the scroll listener must not read the position
+// mid-swap and ease the header towards a page that is on its way out.
+let _swapBusy = false;
+function _resetPageScroll() {
+    try {
+        const root = document.documentElement;
+        // Never let a smooth-scroll rule turn this into an animation: the reset has
+        // to be finished before the new page is measured.
+        const was = root.style.scrollBehavior;
+        root.style.scrollBehavior = 'auto';
+        window.scrollTo(0, 0);
+        if (root.scrollTop) root.scrollTop = 0;
+        if (document.body && document.body.scrollTop) document.body.scrollTop = 0;
+        if (was) root.style.scrollBehavior = was; else root.style.removeProperty('scroll-behavior');
+    } catch (e) { /* a browser that refuses still gets the calls below */ }
+}
+
 function _switchTabNow(tabId, evt) {
     const prevTabId = document.querySelector('.tab-content.active')?.id;
+    const pageChanged = prevTabId !== tabId;
     document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
     document.querySelectorAll('.tab-menu-item').forEach(el => {
         el.classList.remove('active');
         el.removeAttribute('aria-current');
     });
 
-    document.getElementById(tabId).classList.add('active');
+    // Between removing .active and adding it nothing is on screen, so the scroll reset
+    // cannot be seen, and the page coming in is measured from its own top instead of from
+    // wherever the last one stood. The scroll listener is stood down for the swap so it
+    // cannot read the position halfway through (see _swapBusy).
+    if (pageChanged) {
+        _swapBusy = true;
+        _resetPageScroll();
+        document.getElementById(tabId).classList.add('active');
+        if (typeof window.mvHeaderWatch === 'function') {
+            window.mvHeaderWatch(document.getElementById(tabId));
+        }
+        if (typeof window.mvHeaderReset === 'function') window.mvHeaderReset();
+        // Scroll events are delivered a frame later, so the flag has to outlive this
+        // tick: it is what keeps the listener from following the reset position.
+        requestAnimationFrame(() => { _swapBusy = false; });
+    } else {
+        document.getElementById(tabId).classList.add('active');
+    }
     _syncBottomNav(tabId);
     // Was reading the deprecated global `event`, which is undefined in strict
     // mode and on non-Chromium engines. Fall back to matching by tab id.
@@ -4838,10 +4934,13 @@ function _switchTabNow(tabId, evt) {
         onAboutTabOpened();
     }
 
-    // The new tab brings its own height: re-read how far this page can scroll,
-    // so the bar is where that page puts it even when the scroll position did
-    // not change.
-    if (typeof window.mvHeaderResync === 'function') requestAnimationFrame(window.mvHeaderResync);
+    // The page's own height is only final after its first layout; the parts that arrive
+    // later (flags, list pages) are covered by the resize observer installed above. One
+    // read on the next frame is enough, and it must not run before the page has been
+    // laid out — reading in the same tick measured the old page.
+    if (typeof window.mvHeaderResync === 'function') {
+        requestAnimationFrame(window.mvHeaderResync);
+    }
 }
 
 // ===== About tab =====
@@ -6790,14 +6889,18 @@ function showToast(message, type = 'success') {
 // collide once a category exceeds 250 nodes. The tests no longer put an overlay over the page,
 // so runs can overlap (a category HTTP check and a single-node IP check, say): a probe that
 // finds every slot busy waits for one to be freed instead of failing.
-const NODE_TEST_CONCURRENCY = 10;
+//
+// Four, not ten: every probe is its own xray with its own config, sockets and goroutines, and
+// ten at once turned the page into a slideshow on a mid-range phone for the whole run.
+const NODE_TEST_CONCURRENCY = 4;
 const NODE_TEST_SLOTS = 16;
 
 // "TCPing" — v2rayNG's RealPingWorkerService.startTcping / SpeedtestManager.socketConnectTime:
-// one plain TCP handshake to the node's server, 1 s timeout, and (being cheap) twice the
-// concurrency of the real-delay test.
+// one plain TCP handshake to the node's server, 1 s timeout. It used to run at twice the
+// real-delay concurrency because it is cheap on the wire; it is not cheap in shells, and a
+// category of a hundred nodes put two hundred scripts in the queue at once.
 const TCPING_TIMEOUT_MS = 1000;
-const TCPING_CONCURRENCY = NODE_TEST_CONCURRENCY * 2;
+const TCPING_CONCURRENCY = NODE_TEST_CONCURRENCY;
 
 // "Check HTTP" = real delay, modelled on v2rayNG's RealPingWorkerService.startRealPing:
 //   1. No TCP pre-check: the HTTP probe alone decides. A server that does not answer a quick
@@ -6824,10 +6927,10 @@ const _nodeTestSlotWaiters = [];
 
 // A UDP/QUIC node has no TCP handshake to time: Hysteria2 is measured with one QUIC
 // handshake (the helper's quicping), anything else - or a node whose handshake cannot
-// be reached that way - with a throwaway core and the observatory. Both cost a process
-// per node, so they share a much smaller pool than the ordinary probe slots: 16 at
-// once would swamp a phone, while 4 keeps a whole-category run moving.
-const UDP_PROBE_CONCURRENCY = 4;
+// be reached that way - with a throwaway core and the observatory. Both cost a full xray
+// per node, so they share a much smaller pool than the ordinary probe slots: a handful at
+// once is all a phone carries, and two keeps a category run moving.
+const UDP_PROBE_CONCURRENCY = 2;
 const _udpProbeSlotBusy = new Array(UDP_PROBE_CONCURRENCY).fill(false);
 const _udpProbeSlotWaiters = [];
 
@@ -6967,7 +7070,7 @@ async function _resolveDialHosts(baseCfgStr, target) {
 
 // One TCP handshake timed by `xhuskydg_helper tcping`. Returns ms (>= 1), or -1 on failure.
 async function _tcpPing(host, port, timeoutMs = TCPING_TIMEOUT_MS) {
-    const out = await execShellAsync(
+    const out = await _probeExec(
         `timeout ${Math.ceil(timeoutMs / 1000) + 4} ${shQuote(MODDIR + '/bin/xhuskydg_helper')} ` +
         `tcping ${shQuote(host)} ${port} ${timeoutMs} 2>/dev/null`
     );
@@ -7066,7 +7169,7 @@ function _buildProbeScript(tmpFile, configB64, innerCmd, settleSec = 1) {
 // path before every kill, so a recycled pid is never hit.
 const PROBE_XRAY_TTL_S = 40;
 async function _startProbeXray(tmpFile, configB64) {
-    const out = await execShellAsync(`
+    const out = await _probeExec(`
         umask 077
         mkdir -p ${shQuote(STUB_DIR + '/run/nodetest')} 2>/dev/null
         chmod 700 ${shQuote(STUB_DIR + '/run/nodetest')} 2>/dev/null
@@ -7089,7 +7192,7 @@ async function _startProbeXray(tmpFile, configB64) {
 async function _stopProbeXray(handle, tmpFile) {
     const h = /^(\d+) (\d+)$/.exec(handle || '');
     if (!h) return;
-    await execShellAsync(
+    await _probeExec(
         `grep -qa ${shQuote(tmpFile)} /proc/${h[1]}/cmdline 2>/dev/null && kill -9 ${h[1]} 2>/dev/null; ` +
         `kill -9 ${h[2]} 2>/dev/null; rm -f ${shQuote(tmpFile)}`
     );
@@ -7160,7 +7263,7 @@ async function _hy2QuicPing(cfg) {
     // bypass it) and then does one QUIC handshake, so in root mode the probe leaves
     // through the real interface instead of measuring the tunnel. A helper without
     // the subcommand prints to stderr and exits non-zero: -1, then fallback.
-    const out = await execShellAsync(
+    const out = await _probeExec(
         `timeout 14 ${shQuote(_probeHelper())} quicping ` +
         `${shQuote(addr)} ${port} 9000 ${shQuote(sni)} 2>/dev/null`);
     const ms = parseInt(String(out || '').trim(), 10);
@@ -7171,7 +7274,7 @@ async function _hy2QuicPing(cfg) {
 // WireGuard, MASQUE, QUIC-based SS/v2ray-plugin) has no TCP port at all, so it is
 // measured the only way it exists: a real request through the tunnel, the same
 // observatory probe "Check HTTP" uses. N/A stays for configs with no dialable target.
-async function _runTcping(node, show, fallback) {
+async function _runTcping(node, show, fallback, log) {
     let baseCfgStr, target;
     try {
         baseCfgStr = _resolveNodeConfigStr(node);
@@ -7231,8 +7334,9 @@ async function _runObsProbe(baseCfgStr, probeUrl) {
 
         // Hard ceiling on the whole probe so a wedged xray cannot hold the slot — or a root
         // process — indefinitely.
-        const output = await execShellAsync(
-            `timeout 15 sh -c ${shQuote(_buildProbeScript(tmpFile, configB64, innerCmd, 0))}`
+        const output = await _probeExec(
+            `timeout 15 sh -c ${shQuote(_buildProbeScript(tmpFile, configB64, innerCmd, 0))}`,
+            20000
         );
         const row = output.split('\n').map(l => l.trim().split('\t')).find(f => f[0] === OBS_SUBJECT);
         const ms = row ? parseInt(row[2], 10) : NaN;
@@ -7254,7 +7358,7 @@ async function _probeRealDelay(baseCfgStr, fallback) {
 }
 
 // Check HTTP (real delay): TCP pre-check, then the observatory probe (see the block comment above).
-async function _runRealDelay(node, show, fallback) {
+async function _runRealDelay(node, show, fallback, log) {
     let baseCfgStr, target;
     try {
         baseCfgStr = _resolveNodeConfigStr(node);
@@ -7320,11 +7424,17 @@ async function _execNodeProbe(node, category, mode, opts = {}) {
     const show = (text, color, title) => {
         if (_probeRun.get(key) === run) _setPingResult(category, node.id, text, color, title);
     };
+    // Where a probe's log lines go. A category run passes a sink that appends to that
+    // node's own buffer; a single-node test has nowhere to put lines and gets a no-op.
+    // Every probe path writes through this parameter and never through a bare name:
+    // the merged code called `log(...)` directly, that identifier does not exist in
+    // this tree, and the first line a probe reached threw before it could report.
+    const log = typeof opts.log === 'function' ? opts.log : () => {};
     show("...", PING_MUTED);
     try {
-        if (mode === 'tcp') await _runTcping(node, show, !!opts.fallback);
-        else if (mode === 'http') await _runRealDelay(node, show, !!opts.fallback);
-        else await _runIpCheck(node, show);
+        if (mode === 'tcp') await _runTcping(node, show, !!opts.fallback, log);
+        else if (mode === 'http') await _runRealDelay(node, show, !!opts.fallback, log);
+        else await _runIpCheck(node, show, log);
     } catch (e) {
         console.warn('[probe] failed', mode, e);
         log(`error: ${e && e.message || e}`);
@@ -7371,8 +7481,13 @@ async function _pingCategory(category, mode) {
         // One buffer per node, so concurrent tests do not interleave their lines.
         const nodes = catData.nodes.filter(n => !_isGroupNode(n));
         const logs = nodes.map(n => [`[${n.remark || n.name || n.id}]`]);
-        await parallelWithLimit(nodes.map((node, i) => ({ node, log: logs[i] })), limit,
-            ({ node, log }) => _execNodeProbe(node, category, mode, { fallback: false, log }));
+        // Each node writes into its own buffer (the probe appends through a sink, so
+        // concurrent tests cannot interleave their lines).
+        await parallelWithLimit(nodes.map((node, i) => ({ node, buf: logs[i] })), limit,
+            ({ node, buf }) => _execNodeProbe(node, category, mode, {
+                fallback: false,
+                log: (line) => buf.push(line)
+            }));
         return logs.map(l => l.join('\n')).join('\n\n');
     } finally {
         _runningCategoryTests.delete(guard);
@@ -7669,7 +7784,12 @@ function _logSlideOffset(oldL, newL) {
     return -1;
 }
 
+let _logBusy = false;
 function refreshLog() {
+    // Auto-refresh can be set to one second while a read is still out; each of those is a
+    // root shell, so they must not stack.
+    if (_logBusy) return;
+    _logBusy = true;
     const tailLines = document.getElementById('log-tail-lines')?.value || 200;
     const btn = document.getElementById('btn-log-refresh');
     btn && btn.querySelector('svg') && btn.classList.add('spinning');
@@ -7685,6 +7805,7 @@ function refreshLog() {
     execShell(
         readCmd,
         (output) => {
+            _logBusy = false;
             btn && btn.classList.remove('spinning');
 
             if (!output || !output.trim()) {
@@ -7717,7 +7838,8 @@ function refreshLog() {
             _logAllLines = newLines;
             _logRenderLines();
             dot && dot.classList.add('live');
-        }
+        },
+        { timeoutMs: 12000 }
     );
 }
 
@@ -8072,16 +8194,18 @@ function pollTraffic() {
 // so "no interface" can be told apart from "the proxy is stopped".
 function pollTrafficSample(done) {
     const probe = `[ -p '${STUB_DIR}/run/control.pipe' ] && echo 'S 1' || echo 'S 0'`;
+    // Every one of these is a root shell round trip once a second; a deadline keeps a
+    // single slow read from owning a shell (and the tab's busy flag) indefinitely.
     if (_tmonTunSvc === false) {
-        execShell(`${_TMON_TUN_SYS}; ${probe}`, (out) => done(_tmonParseTun(out)));
+        execShell(`${_TMON_TUN_SYS}; ${probe}`, (out) => done(_tmonParseTun(out)), { timeoutMs: 6000 });
         return;
     }
     execShell(`${_tmonVerb('traffic_tun')} >/dev/null 2>&1 && cat '${TMON_TUN_FILE}'; ${probe}`, (out) => {
         const s = _tmonParseTun(out);
         if (s.seen) { _tmonTunSvc = true; done(s); return; }
         _tmonTunSvc = false;
-        execShell(`${_TMON_TUN_SYS}; ${probe}`, (out2) => done(_tmonParseTun(out2)));
-    });
+        execShell(`${_TMON_TUN_SYS}; ${probe}`, (out2) => done(_tmonParseTun(out2)), { timeoutMs: 6000 });
+    }, { timeoutMs: 6000 });
 }
 
 // Non-root: the host answers synchronously from Android's own counters.
@@ -8112,7 +8236,7 @@ function pollTrafficIps() {
         _tmonBusy = false;
         if (_activeTrafficTab() !== 'ip' || document.hidden) return;
         _tmonApplyIps(_tmonParse(out));
-    });
+    }, { timeoutMs: 8000 });
 }
 
 // ---- Tunnel sub-tab: totals of the tunnel interface, per second
@@ -8700,8 +8824,16 @@ function pollLatencyNonRoot() {
     });
 }
 
+// One tick at a time, and a tick that never answers must not stop the chart: the flag is
+// dropped by a watchdog as well as by the callback.
+let _latencyPollBusy = false, _latencyPollWatchdog = 0;
+
 function pollLatency() {
     if (MV_NONROOT) { pollLatencyNonRoot(); return; }
+    if (_latencyPollBusy) return;          // a slow tick must not queue the next one
+    _latencyPollBusy = true;
+    clearTimeout(_latencyPollWatchdog);
+    _latencyPollWatchdog = setTimeout(() => { _latencyPollBusy = false; }, 12000);
     // One exec does all three jobs: refresh the liveness heartbeat, read the
     // latest probe result, and read the interface address dump. Sending the
     // heartbeat separately would have doubled the wakeup cost of polling.
@@ -8711,6 +8843,8 @@ function pollLatency() {
         `echo '${_LATENCY_ADDR_SPLIT_MARKER}'; ` +
         `cat ${shQuote(ADDR_INFO_FILE)} 2>/dev/null`,
         (output) => {
+            clearTimeout(_latencyPollWatchdog);
+            _latencyPollBusy = false;
             const dot = document.getElementById('latency-status-dot');
             const parts = (output || '').split(_LATENCY_ADDR_SPLIT_MARKER);
             const raw = (parts[0] || '').trim();
@@ -8729,7 +8863,8 @@ function pollLatency() {
             updateLatencyStats();
             renderLatencyChart();
             renderNetworkInterfaceInfo(addrRaw);
-        }
+        },
+        { timeoutMs: 6000 }
     );
 }
 
@@ -10306,7 +10441,9 @@ window.checkDeepLink = checkDeepLink;
     }
 
     function onScroll() {
-        if (raf) return;
+        // A reset in the middle of a page swap produces a scroll event nobody asked
+        // for; following it would drag the header along with the outgoing page.
+        if (raf || _swapBusy) return;
         raf = requestAnimationFrame(step);
     }
 
@@ -10333,12 +10470,51 @@ window.checkDeepLink = checkDeepLink;
         });
         window.addEventListener('orientationchange', function () { setTimeout(measure, 300); });
         if (document.fonts && document.fonts.ready) document.fonts.ready.then(measure);
+        var first = document.querySelector('.tab-content.active');
+        if (first && window.mvHeaderWatch) window.mvHeaderWatch(first);
     }
 
     // Every tab has its own height, so the compression has to be re-read after
     // the page swaps content under a scroll position that did not move.
     window.mvHeaderResync = function () {
         applyP(scrollP());
+    };
+    // Same read, but it lands on the value instead of easing towards it. Any glide
+    // still running belongs to the page that just went away, so it is dropped rather
+    // than carried into the new one: that carry-over is what made the header look like
+    // it was sliding on its own for a moment after every tab change.
+    window.mvHeaderReset = function () {
+        if (raf) { cancelAnimationFrame(raf); raf = 0; }
+        var target = scrollP();
+        curP = target;
+        applyP(target);
+    };
+
+    // Pages fill in after they are shown: the profile list, the flag images, the hosts
+    // list, the app list. Each of those changes the page's height after the one-shot
+    // resync has already run, so the bar was left holding a value measured against a
+    // page that no longer existed and then corrected itself in a visible step. Watching
+    // the shown page settles that: the value follows the content instead of guessing
+    // how long the content takes.
+    // The page's own box is not what changes: the body is, as lists and flags append to
+    // it, so body is what gets observed. The read is debounced and lands on the value
+    // instead of easing, because the bar is not following a finger here — and a jump
+    // cannot feed back into another one the way an eased value would.
+    var watched = null, watcher = null, watchTimer = 0;
+    window.mvHeaderWatch = function (el) {
+        el = el || null;
+        if (el === watched) return;          // the same page, already watched
+        if (watcher) { watcher.disconnect(); watcher = null; }
+        watched = el;
+        if (!el || typeof ResizeObserver !== 'function') return;
+        watcher = new ResizeObserver(function () {
+            if (_swapBusy) return;           // the swap installs its own read
+            clearTimeout(watchTimer);
+            watchTimer = setTimeout(function () {
+                if (typeof window.mvHeaderResync === 'function') window.mvHeaderResync();
+            }, 120);
+        });
+        watcher.observe(document.body);
     };
     window.mvHeaderMeasure = measure;
 

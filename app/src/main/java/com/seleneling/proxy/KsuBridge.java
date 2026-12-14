@@ -69,17 +69,22 @@ final class KsuBridge {
         this.web = web;
     }
 
-    /** ksu.exec(command, optionsJson, callbackName) -> window[callbackName](errno, stdout, stderr). */
+    /**
+     * ksu.exec(command, optionsJson, callbackName) -> window[callbackName](errno, stdout, stderr).
+     * options.timeoutMs bounds the script (see RootShell.run); it is what keeps a single wedged
+     * command from holding one of the pool's few root shells for the rest of the session.
+     */
     @JavascriptInterface
     public void exec(final String command, final String options, final String callback) {
         if (callback == null || !CB_RE.matcher(callback).matches()) return;
         final String script = buildScript(command == null ? "" : command, options);
+        final long timeoutMs = optionTimeout(options);
         POOL.execute(() -> {
             RootShell.Result r = null;
             if (RunMode.isNonRoot(ctx)) {          // no root engine without root: drive the VpnService
                 r = VpnController.intercept(ctx.getApplicationContext(), activity, command);
             }
-            if (r == null) r = RootShell.run(script, 0);
+            if (r == null) r = RootShell.run(script, timeoutMs);
             final String js = "window['" + callback + "']&&window['" + callback + "']("
                     + r.code + "," + JSONObject.quote(r.out) + "," + JSONObject.quote(r.err) + ")";
             MAIN.post(() -> web.evaluateJavascript(js, null));
@@ -134,6 +139,17 @@ final class KsuBridge {
             HttpBridge.Reply r = HttpBridge.download(app, options);
             deliver(callback, r.code, r.body, r.meta);
         });
+    }
+
+    /** options.timeoutMs, or 0 (no deadline). Values outside a sane range are ignored. */
+    private static long optionTimeout(String options) {
+        if (options == null || options.isEmpty()) return 0;
+        try {
+            long ms = new JSONObject(options).optLong("timeoutMs", 0);
+            return (ms >= 1000 && ms <= 600000) ? ms : 0;
+        } catch (JSONException e) {
+            return 0;
+        }
     }
 
     private String buildScript(String command, String options) {

@@ -1,3 +1,51 @@
+# Fox V2Ray v6.3.2 Release Notes
+
+A test build. Only the third number moves, and nothing here is pushed through the update
+channel — `update.json` still points at v6.3.0.
+
+## Pages no longer jump when they open
+
+Three separate things were moving a page at the moment it appeared, and they stacked.
+
+- **The page carried the previous page's scroll position.** Switching tabs never reset the
+  window, so a short page inherited a long page's offset and had it clamped away in one step,
+  while a long page opened halfway down. The position is now reset between removing and adding
+  `.active` — no frame is painted with the old page scrolled up but still on screen — and the
+  header's scroll listener is stood down for that swap so it cannot read the position halfway
+  through.
+- **The page entrance animated `translateY(12px)`.** The page slid up while the sticky bar above
+  it did not move, which reads as the screen lurching. The entrance is a 180 ms fade now.
+- **The bar eased towards its new value after the page had already been laid out.** It now lands
+  on it: `mvHeaderReset` cancels any glide still running from the page that went away and writes
+  the measured value in one step. Pages that fill in after they are shown (flags, list pages) are
+  covered by a resize observer on the body, so the value keeps describing the page that exists
+  rather than the one that existed at switch time.
+
+## Latency tests no longer freeze the app
+
+The tests were saturating the bridge, not hanging.
+
+- **Every probe is a root shell round trip, and a whole-category run issued hundreds at once.**
+  `PROBE_EXEC_CONCURRENCY` (2) gates DNS lookups, TCPing, quicping, the observatory probe and the
+  throwaway xray start/stop. `RootShell.MAX_SHELLS` went from 3 to 5, so a batch always leaves
+  shells free for the status badge, the traffic counters and the latency tick.
+- **Concurrency lowered where it was costing more than it bought.** `NODE_TEST_CONCURRENCY` 10 → 4,
+  `TCPING_CONCURRENCY` 20 → 4 (it was twice the real-delay value), `UDP_PROBE_CONCURRENCY` 4 → 2
+  (each of those is a full xray process).
+- **Every recurring read has a deadline and a re-entrancy guard.** `ksu.exec` now accepts
+  `options.timeoutMs`; the bridge caps the script and drops the shell that outlived it instead of
+  returning it to the pool. Status badge, latency tick, log tail and both traffic reads skip a tick
+  while their previous one is still out, and each has a watchdog that releases the flag if a
+  callback never arrives.
+- **Probes report again.** The merged v7.1 code called a bare `log(...)` that does not exist in this
+  tree, so the first log line any probe reached threw and the node stayed on `...` for good. The
+  buffer is now passed in (`opts.log`), with a no-op sink for single-node tests.
+
+## Build
+
+Same chain as v6.3.1: Actions with the release keystore, four ABI APKs, universal APK and the
+flashable universal zip.
+
 # Fox V2Ray v6.3.1 Release Notes
 
 A test build. Only the third number moves, and nothing here is pushed through the update
