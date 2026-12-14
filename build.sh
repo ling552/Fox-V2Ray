@@ -320,7 +320,11 @@ build_bpf2socks() {
     local ndk; ndk=$(find_ndk)
     echo "==> building bpf2socks for ${arch} (NDK: ${ndk})"
     rm -rf "native/bpf2socks/build/android/${arch}"
-    make -s -C native/bpf2socks "android-${arch}" \
+    # The Makefile gates its whole NDK block on $(filter android,$(MAKECMDGOALS)), so the
+    # goal has to be 'android' with ABI= picking the architecture; asking for
+    # android-<abi> directly skips the gate, leaves NDK_TOOLCHAIN_BIN empty and the
+    # compile line becomes "/aarch64-linux-android24-clang".
+    make -s -C native/bpf2socks "android" \
         "ABI=${arch}" "ANDROID_NDK_HOME=${ndk}" "BUILD_DIR=${PWD}/native/bpf2socks/build" || {
         echo "bpf2socks build failed for ${arch}" >&2; exit 1; }
     mkdir -p "$dest"
