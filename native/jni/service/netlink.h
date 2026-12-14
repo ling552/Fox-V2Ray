@@ -44,6 +44,15 @@ int  nl_route_replace_dev(int family, uint32_t table, const char *dev,
 int  nl_route_blackhole(int family, uint32_t table, uint32_t metric);
 int  nl_route_del_dev(int family, const void *dst, int plen, const char *dev); /* main table */
 int  nl_route_flush_table(int family, uint32_t table);
+int  nl_route_add_net(int family, uint32_t table, const char *dev, const void *dst, int plen);
+int  nl_route_add_local(int family, const void *dst, int plen);   /* local <dst>/<plen> dev lo, local table */
+int  nl_route_del_local(int family, const void *dst, int plen);
+/* `local default dev lo` in `table`: whatever a rule sends there is delivered to this host */
+int  nl_route_add_local_default(int family, uint32_t table);
+/* default route through `dev` with a preferred source; -EEXIST if one with this metric is already there.
+ * The delete removes only the route matching dev + metric, never the rest of the table. */
+int  nl_route_add_default(int family, uint32_t table, const char *dev, const void *prefsrc, uint32_t metric);
+int  nl_route_del_default(int family, uint32_t table, const char *dev, uint32_t metric);
 /* true when the table has a unicast default route through a device (v4 or v6 per family) */
 bool nl_table_has_default(int family, uint32_t table);
 

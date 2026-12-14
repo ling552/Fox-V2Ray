@@ -146,6 +146,57 @@ final class DnsRefresh {
         }
     }
 
+    /** Last resort when the system DNS servers cannot be read (no context, no physical network reported yet). */
+    private static final String FALLBACK_DNS = "8.8.8.8";
+    private static Context sysCtx;
+    private static boolean sysCtxFailed;
+
+    private static synchronized Context systemContext() {
+        if (sysCtx == null && !sysCtxFailed) {
+            try {
+                sysCtx = DnsRefreshMain.systemContext();
+            } catch (Throwable t) {
+                sysCtxFailed = true;
+            }
+        }
+        return sysCtx;
+    }
+
+    /**
+     * Root remote WebUI TCPing ({@link RemoteRootEngine}, called by name): "a,b" (names / IP literals, already
+     * validated) -> "ip,ip,..." in the same order, IP literals kept as given. Names are resolved through the DNS
+     * servers of the current physical network, the same way the config's server domains are pinned: the remote
+     * WebUI daemon is uid 0, which the tun captures, so getaddrinfo() there would ask the running proxy's DNS /
+     * FakeDNS, while dnsjson with an explicit server queries as xray's uid and leaves through the real interface.
+     */
+    static String resolveForTcping(File helper, String hosts) {
+        LinkedHashSet<String> out = new LinkedHashSet<>();
+        List<String> servers = null;
+        for (String h : hosts.split(",")) {
+            h = h.trim();
+            if (h.isEmpty()) continue;
+            String bare = h.startsWith("[") && h.endsWith("]") ? h.substring(1, h.length() - 1) : h;
+            if (bare.indexOf(':') >= 0 || bare.matches("\\d{1,3}(?:\\.\\d{1,3}){3}")) {
+                out.add(h);
+                continue;
+            }
+            if (servers == null) {
+                servers = new ArrayList<>();
+                Context ctx = systemContext();
+                if (ctx != null) {
+                    JSONArray sys = NetInfo.systemDnsServers(ctx);
+                    for (int i = 0; i < sys.length(); i++) {
+                        String s = sys.optString(i);
+                        if (!s.isEmpty() && !servers.contains(s)) servers.add(s);
+                    }
+                }
+                if (servers.isEmpty()) servers.add(FALLBACK_DNS);
+            }
+            if (helper.canExecute()) out.addAll(lookup(helper, h, servers));
+        }
+        return String.join(",", out);
+    }
+
     /** First server that answers wins, same as _resolveDomainViaServers() in main.js. */
     private static List<String> lookup(File helper, String domain, List<String> servers) {
         for (int i = 0; i < servers.size() && i < MAX_SERVERS; i++) {
@@ -173,7 +224,7 @@ final class DnsRefresh {
             t.start();
             t.join(ONE_QUERY_TIMEOUT_MS);
             JSONObject j = new JSONObject(sb.toString());
-            if (j.has("error")) return new ArrayList<>();
+            if (j.optBoolean("error", true)) return new ArrayList<>();   // the key is always printed
             for (String k : new String[]{"ipv4", "ipv6"}) {
                 JSONArray a = j.optJSONArray(k);
                 if (a != null) for (int i = 0; i < a.length(); i++) if (!a.optString(i).isEmpty()) out.add(a.getString(i));

@@ -109,6 +109,7 @@ Fox V2Ray распространяется как самостоятельное
 
 * **[Xray-core](https://github.com/XTLS/Xray-core):** движок, отвечающий за протоколы прокси нового поколения (VLESS, VMess, Trojan и др.).
 * **[curl-android](https://github.com/vvb2060/curl-android):** готовая утилита командной строки `curl` и статическая библиотека `libcurl` (prefab) для Android.
+* **[bpf2socks](https://github.com/Asterisk4Magisk/bpf2socks): ** мост eBPF → SOCKS, на котором работает экспериментальный root-движок `bpf2socks`.
 
 ---
 

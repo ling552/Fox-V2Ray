@@ -678,6 +678,12 @@ textarea::placeholder { color: var(--md-outline); }
 
 .category-header.header-tap:active { background: var(--md-surface-3, var(--md-surface-2)); }
 
+/* The hold that starts a reorder needs its own press state: with no visible
+   change between touchstart and the pick-up the row looks dead, and the only
+   feedback would be the 1 s later buzz. Same fill as :active, so the row
+   answers the finger immediately. */
+.category-header.header-tap.hold-pending { background: var(--md-surface-3, var(--md-surface-2)); }
+
 .category-header.header-tap:focus-visible {
     outline: 2px solid var(--md-primary);
     outline-offset: -2px;

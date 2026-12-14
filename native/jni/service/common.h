@@ -46,12 +46,15 @@
 #define ULA_FLAG       RUN_DIR "/ula_enabled"
 #define ULA_IFACE_FILE RUN_DIR "/ula_iface"
 #define ULA_SUFFIX_FILE RUN_DIR "/ula_suffix"
+#define ULA_TABLE_FILE  RUN_DIR "/ula_table"   /* table holding the decoy route */
 #define CONTROL_LOOP_PID_FILE RUN_DIR "/control_loop.pid"
 #define APP_DATA_DIR   "/data/data"
 #define RT_TABLES_PATH "/data/misc/net/rt_tables"
 
 /* pref of the `uidrange MV_XRAY_UID lookup <upstream table>` rule (only present while an upstream interface is pinned) */
 #define RULE_PRIORITY  1000
+/* backup `uidrange MV_XRAY_UID lookup <iface table>`: after netd's default rule (31000), before unreachable (32000) */
+#define RULE_BACKUP_PRIORITY 31500
 /* Mark that sends a packet into the tun (ip rule pref 1010 -> table 100).
  * It is a single DEDICATED BIT, set with --set-xmark PROXY_MARK/PROXY_MARK and matched with
  * fwmark PROXY_MARK/PROXY_MARK, so every other bit of the mark survives: the netId, the
@@ -73,9 +76,7 @@
 #define LATENCY_HB_TIMEOUT 15
 
 #define ULA_PREFIX     "2001:db8:6875:736b::"
-#define ULA_TABLE      31999
-#define ULA_RULE_PREF  31999
-#define ULA_BLOCK_PREF 31998
+#define ULA_ROUTE_METRIC 9999          /* worse than any real default: a native IPv6 route always wins */
 
 extern char g_moddir[256];       /* directory holding bin/ and module.prop */
 extern char g_self[256];         /* path of this binary (xhuskydg_helper); its applets are re-exec'd */

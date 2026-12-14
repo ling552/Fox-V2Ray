@@ -389,13 +389,115 @@ static void commit(ipt_tx *t, const char *what)
 
 /* ================================================================ apply === */
 
-int apply_routing_rules(void)
-{
-    cfg_t c; load_cfg(&c);
+static void drop_chain(ipt_tx *t, const char *hook, const char *chain);
 
-    if (c.ipv6 && settings_is_true("enableIPv6ULA")) {
+/* ===================================================== fake ICMP echo === */
+/* bpf2socks carries TCP/UDP only, so echo requests are answered on the device itself.
+ * IPv4: nat DNAT/REDIRECT (a local route in a private table does NOT work: icmp_reply()
+ * refuses to send from an address that is not in the local table).
+ * IPv6: no nat needed - mark the request and route it to `local default dev lo`. */
+#define ICMP_CHAIN    "XRAY_FAKE_ICMP"
+#define ICMP_HS_CHAIN "XRAY_FAKE_ICMP_HS"
+#define ICMP_TABLE    909999
+#define ICMP_PREF     900
+#define ICMP_MARK     0x20000000u
+#define ECHO_V4       8
+#define ECHO_V6       128
+
+static void icmp_hook(ipt_tx *t, const char *hook, const char *chain)
+{
+    ipt_spec j = SPEC(.target = MVT_JUMP, .jump_chain = chain);
+    while (ipt_delete(t, hook, &j) == 0) {}
+    NOP(ipt_insert(t, hook, 1, &j));
+}
+
+static void icmp_chain(ipt_tx *t, const char *chain)
+{
+    NOP(ipt_new_chain(t, chain));
+    NOP(ipt_flush_chain(t, chain));
+}
+
+/* what must keep reaching the real network */
+static void icmp_returns(ipt_tx *t, const char *const *ifaces, int n, const char *const *skip, int ns)
+{
+    const uint32_t uids[] = { MV_XRAY_UID, 0, 1001 };
+    for (int i = 0; i < 3; i++)
+        NOP(ipt_append(t, ICMP_CHAIN, &SPEC(.owner = true, .uid_lo = uids[i], .uid_hi = uids[i], .target = MVT_RETURN)));
+    NOP(ipt_append(t, ICMP_CHAIN, &SPEC(.out_if = "lo", .target = MVT_RETURN)));
+    for (int i = 0; i < n; i++) NOP(ipt_append(t, ICMP_CHAIN, &SPEC(.out_if = ifaces[i], .target = MVT_RETURN)));
+    for (int i = 0; i < ns; i++) NOP(ipt_append(t, ICMP_CHAIN, &SPEC(.dst = skip[i], .target = MVT_RETURN)));
+}
+
+static void fake_icmp_apply(const cfg_t *c, const char *const *ifaces, int n, const char *const *skip6, int n6,
+                            const char *const *hs, int n_hs)
+{
+    const char *skip4[32]; int n4 = 0;
+    for (int i = 0; i < c->n4 && n4 < 32; i++) skip4[n4++] = c->skip4[i];
+
+    ipt_tx *t = begin(AF_INET, "nat");
+    if (t) {
+        icmp_chain(t, ICMP_CHAIN);
+        icmp_returns(t, ifaces, n, skip4, n4);
+        NOP(ipt_append(t, ICMP_CHAIN, &SPEC(.proto = IPPROTO_ICMP, .icmp = true, .icmp_type = ECHO_V4, .target = MVT_DNAT, .dnat_to = "127.0.0.1")));
+        icmp_hook(t, "OUTPUT", ICMP_CHAIN);
+        /* hotspot: DNAT to loopback would be a martian here, REDIRECT uses the interface's own address */
+        icmp_chain(t, ICMP_HS_CHAIN);
+        for (int i = 0; i < n4; i++) NOP(ipt_append(t, ICMP_HS_CHAIN, &SPEC(.dst = skip4[i], .target = MVT_RETURN)));
+        for (int i = 0; i < n_hs; i++)
+            NOP(ipt_append(t, ICMP_HS_CHAIN, &SPEC(.in_if = hs[i], .proto = IPPROTO_ICMP, .icmp = true, .icmp_type = ECHO_V4, .target = MVT_REDIRECT)));
+        icmp_hook(t, "PREROUTING", ICMP_HS_CHAIN);
+        commit(t, "v4 nat (fake icmp)");
+    }
+
+    if (!c->ipv6) {                              /* IPv6 off: drop, so ping6 does not show the real address */
+        if ((t = begin(AF_INET6, "filter"))) {
+            icmp_chain(t, ICMP_CHAIN);
+            icmp_returns(t, ifaces, n, skip6, n6);
+            NOP(ipt_append(t, ICMP_CHAIN, &SPEC(.proto = IPPROTO_ICMPV6, .icmp = true, .icmp_type = ECHO_V6, .target = MVT_DROP)));
+            icmp_hook(t, "OUTPUT", ICMP_CHAIN);
+            commit(t, "v6 filter (icmp)");
+        }
+        return;
+    }
+    if (nl_route_add_local_default(AF_INET6, ICMP_TABLE) < 0) { log_msg("fake icmp: no IPv6 local route"); return; }
+    nl_rule rule = NL_RULE(AF_INET6);
+    rule.pref = ICMP_PREF; rule.table = ICMP_TABLE; rule.has_mark = true; rule.mark = ICMP_MARK; rule.mask = ICMP_MARK;
+    int rc = nl_rule_add(&rule);
+    if (rc < 0 && rc != -EEXIST) { log_msg("fake icmp: IPv6 rule failed: %s", strerror(-rc)); return; }
+    if ((t = begin(AF_INET6, "mangle"))) {
+        icmp_chain(t, ICMP_CHAIN);
+        icmp_returns(t, ifaces, n, skip6, n6);
+        NOP(ipt_append(t, ICMP_CHAIN, &SPEC(.proto = IPPROTO_ICMPV6, .icmp = true, .icmp_type = ECHO_V6, .target = MVT_MARK, .set_mark = ICMP_MARK, .set_mask = ICMP_MARK)));
+        icmp_hook(t, "OUTPUT", ICMP_CHAIN);
+        icmp_chain(t, ICMP_HS_CHAIN);
+        for (int i = 0; i < n6; i++) NOP(ipt_append(t, ICMP_HS_CHAIN, &SPEC(.dst = skip6[i], .target = MVT_RETURN)));
+        for (int i = 0; i < n_hs; i++)
+            NOP(ipt_append(t, ICMP_HS_CHAIN, &SPEC(.in_if = hs[i], .proto = IPPROTO_ICMPV6, .icmp = true, .icmp_type = ECHO_V6, .target = MVT_MARK, .set_mark = ICMP_MARK, .set_mask = ICMP_MARK)));
+        icmp_hook(t, "PREROUTING", ICMP_HS_CHAIN);
+        commit(t, "v6 mangle (fake icmp)");
+    }
+}
+
+static void fake_icmp_clear(void)
+{
+    static const struct { int fam; const char *table; } T[] = {
+        { AF_INET, "nat" }, { AF_INET6, "mangle" }, { AF_INET6, "filter" } };
+    for (int i = 0; i < 3; i++) {
+        ipt_tx *t = ipt_tx_begin(T[i].fam, T[i].table);
+        if (!t) continue;
+        drop_chain(t, "OUTPUT", ICMP_CHAIN);
+        drop_chain(t, "PREROUTING", ICMP_HS_CHAIN);
+        commit(t, "fake icmp clear");
+    }
+    rule_del(AF_INET6, ICMP_PREF, true);
+    NOP(nl_route_flush_table(AF_INET6, ICMP_TABLE));
+}
+
+static void setup_ula(const cfg_t *c)
+{
+    if (c->ipv6 && settings_is_true("enableIPv6ULA")) {
         /* /64 lets Android advertise the prefix to hotspot clients: only with tethering allowed */
-        int len = c.tether ? 64 : 128;
+        int len = c->tether ? 64 : 128;
         char ifn[64];
         log_msg("IPv6 ULA decoy: on (/%d)", len);
         u_writef(ULA_FLAG, "%d\n", len);
@@ -403,6 +505,52 @@ int apply_routing_rules(void)
         if (get_active_interface(ifn, sizeof ifn) == 0) ula_apply(ifn);
         else log_msg("ULA: no active interface yet, will attach when one appears");
     } else ula_remove();
+}
+
+static int apply_bpf_rules(const cfg_t *c, const char *token)
+{
+    const char *ifaces[16]; int n = 0;
+    for (int i = 0; i < c->nb; i++) ifaces[n++] = c->bypass[i];
+    if (c->mode == 1) for (size_t i = 0; i < sizeof MOBILE_IF / sizeof *MOBILE_IF; i++) ifaces[n++] = MOBILE_IF[i];
+    if (c->mode == 2) { ifaces[n++] = "wlan+"; ifaces[n++] = "eth+"; }
+
+    /* the loopback proxy inbounds stay closed to ordinary apps, as in tun mode */
+    ipt_tx *t = begin(AF_INET, "filter");
+    if (t) {
+        hide_rules(t, true);
+        pthread_mutex_lock(&g_allow_mu);
+        g_allowed_uid = -1;
+        proxy_allow_locked(t, self_app_uid(1));
+        pthread_mutex_unlock(&g_allow_mu);
+        commit(t, "v4 filter (bpf)");
+    }
+    /* Hotspot clients: forwarded traffic is rejected until tether.c has put the bridge's tc programs on the hotspot
+     * interfaces (and again whenever one of them is not covered), so a client never reaches the network unproxied. */
+    tether_guard(c->tether);
+
+    /* IPv4-mapped destinations follow the IPv4 list; as an IPv6 CIDR it could bypass every dual-stack socket */
+    const char *skip6[32]; int n6 = 0;
+    for (int i = 0; i < c->n6; i++) if (strcmp(c->skip6[i], "::ffff:0:0/96")) skip6[n6++] = c->skip6[i];
+    int n_hs = 0;
+    const char *const *hs = c->tether ? tether_selectors(&n_hs) : NULL;
+    bpf_policy p = { ifaces, n, c->skip4, c->n4, skip6, n6, hs, n_hs };
+    if (bpf_start(token, &p) != 0) {
+        if (c->tether) log_msg("bpf2socks: not running, hotspot clients stay rejected");
+        return 1;
+    }
+    if (c->tether && tether_start() != 0) log_msg("bpf2socks: hotspot filters could not be attached, clients stay rejected");
+    fake_icmp_apply(c, ifaces, n, skip6, n6, hs, n_hs);
+    setup_ula(c);
+    return 0;
+}
+
+int apply_routing_rules(void)
+{
+    cfg_t c; load_cfg(&c);
+    char token[33];
+    if (bpf_config_token(token)) return apply_bpf_rules(&c, token);
+
+    setup_ula(&c);
 
     enable_forward(c.ipv6);
     if (configure_tun_iface() < 0) return 1;
@@ -604,6 +752,9 @@ static void drop_tun_block(ipt_tx *t)
 void clear_routing_rules(void)
 {
     ipt_tx *t;
+    bpf_stop();
+    tether_guard(false);
+    fake_icmp_clear();
     if ((t = ipt_tx_begin(AF_INET, "mangle"))) {
         drop_chain(t, "OUTPUT", "XRAY_MARK");
         drop_chain(t, "PREROUTING", "HOTSPOT_PREROUTING");

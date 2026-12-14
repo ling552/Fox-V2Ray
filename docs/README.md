@@ -89,6 +89,7 @@ Everything for websites, VPN sellers and other apps that integrate with Fox V2Ra
 ## Building from Source
 
 ```sh
+./build.sh --prepare  # first time: fetch submodules and the toolchains (JDK, Go, Android SDK/NDK, Gradle)
 ./build.sh          # Outputs APKs (arm64-v8a, x86_64, universal) -> dist/
                     # (Each APK can also be renamed to .zip to serve as a module installer)
 
@@ -109,6 +110,7 @@ The Web UI assets are located at `app/src/main/assets/webroot`. The app exposes 
 
 * **[Xray-core](https://github.com/XTLS/Xray-core):** The underlying engine handling next-generation proxy protocols.
 * **[curl-android](https://github.com/vvb2060/curl-android):** Pre-built `curl` command-line tool and `libcurl` static library prefab.
+* **[bpf2socks](https://github.com/Asterisk4Magisk/bpf2socks): ** The eBPF-to-SOCKS bridge behind the experimental `bpf2socks` root engine.
 
 ---
 

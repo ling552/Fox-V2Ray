@@ -686,21 +686,17 @@ async function finalizeConfigDns(inputStr) {
         const s1 = await resolveOutboundViaSystemDns(configStr);
         const s2 = await injectGatewayLocalHosts(s1);
         const k2 = hostKeys(s2);
-        const s3 = await injectLocalDnsHost(s2);
-        const k3 = hostKeys(s3);
-        const cfg = JSON.parse(s3);
+        const cfg = JSON.parse(s2);
         const meta = { v: 1 };
-        const gw = k3.filter(k => k === GATEWAY_LOCAL_HOST && !k0.includes(k));
-        const ld = k3.filter(k => (k === LOCAL_DNS_HOST || k === LOCAL_DNS_HOST_DOTTED) && !k2.includes(k));
+        const gw = k2.filter(k => k === GATEWAY_LOCAL_HOST && !k0.includes(k));
         if (gw.length) meta.gateway = gw;
-        if (ld.length) meta.localdns = ld;
         if (advSettings.dnsSystemResolveOutbound !== false) {
             const servers = _getOutboundResolverSpec();
             const domains = Array.from(new Set([..._collectOutboundDomains(cfg), ..._collectDnsServerDomains(cfg)]))
                 .filter(d => !k0.includes(d));          // a user / built-in entry always wins
             if (servers.length && domains.length) meta.resolve = { domains, servers };
         }
-        if (!meta.gateway && !meta.localdns && !meta.resolve) return s3;
+        if (!meta.gateway && !meta.resolve) return s2;
         cfg[DYN_DNS_KEY] = meta;
         return JSON.stringify(cfg);
     } catch (e) {
@@ -2346,8 +2342,9 @@ function renderProfiles() {
         header.style.cssText = "position: relative; display: flex; justify-content: space-between; align-items: center;";
 
         // One button per row: the ⋮ menu. The row itself is the control - a tap
-        // opens or closes the node list, a two second hold starts the reorder
-        // drag (see _attachLongPressSort). The old ▷ and grip buttons are gone.
+        // opens or closes the node list, a one second hold starts the reorder
+        // drag (see SORT_HOLD_MS and _attachLongPressSort). The old ▷ and grip
+        // buttons are gone.
         header.classList.add('header-tap');
         header.setAttribute('role', 'button');
         header.setAttribute('tabindex', '0');
@@ -2367,7 +2364,7 @@ function renderProfiles() {
                 onDrop: () => dropCategory(
                     Array.from(container.querySelectorAll(':scope > .category-group')).map(g => g.dataset.category)),
                 onCancel: renderProfiles
-            }, 2000);
+            }, SORT_HOLD_MS);
         }
 
         const title = document.createElement('strong');
@@ -5414,6 +5411,7 @@ function bindSettingsToFormView() {
     document.getElementById('set-networkmode').value = advSettings.networkMode ?? 0;
     refreshUpstreamIfaceOptions(advSettings.upstreamIface);
     document.getElementById('set-allowtether').checked = advSettings.allowTether !== false;
+    document.getElementById('set-rootengine').value = advSettings.rootEngine === 'bpf2socks' ? 'bpf2socks' : 'tun';
     document.getElementById('set-bypassvpn').checked = advSettings.bypassVpnService !== false;
     migrateLanBypassSetting();
     renderLanBypassList();
@@ -5512,6 +5510,7 @@ function saveNetworkSettingsForm() {
     advSettings.enableIPv6 = document.getElementById('set-enableipv6').checked;
     advSettings.enableIPv6ULA = document.getElementById('set-enableipv6ula').checked;
     advSettings.allowTether = document.getElementById('set-allowtether').checked;
+    advSettings.rootEngine = document.getElementById('set-rootengine').value;
     advSettings.bypassVpnService = document.getElementById('set-bypassvpn').checked;
     advSettings.lanProxyCidrs = collectLanProxyCidrs();
     delete advSettings.includeLan;
@@ -5534,6 +5533,7 @@ function saveNetworkSettingsForm() {
 function sanitizeUpstreamIface(raw) {
     const v = String(raw || '').trim();
     if (!v || v.toLowerCase() === 'auto') return 'auto';
+    if (v === 'auto_workaround') return v;
     return /^[A-Za-z0-9_.-]{1,15}$/.test(v) ? v : 'auto';
 }
 
@@ -5551,8 +5551,12 @@ function refreshUpstreamIfaceOptions(selected, onBuilt) {
         auto.value = 'auto';
         auto.textContent = t('upstream_iface_auto');
         sel.appendChild(auto);
+        const workaround = document.createElement('option');
+        workaround.value = 'auto_workaround';
+        workaround.textContent = t('upstream_iface_auto_workaround');
+        sel.appendChild(workaround);
         const list = names.slice();
-        if (want !== 'auto' && !present.has(want)) list.push(want);
+        if (want !== 'auto' && want !== 'auto_workaround' && !present.has(want)) list.push(want);
         list.forEach(name => {
             const o = document.createElement('option');
             o.value = name;
@@ -5725,31 +5729,42 @@ function _summarizeRoutingRule(rule) {
 }
 
 // ===== Drag & drop reordering (touch + mouse) =====
-// HTML5 drag events do not fire on touch in the Android WebView, so this uses
-// pointer events on a dedicated grip handle (touch-action: none keeps the page
-// from scrolling while the handle is held). The dragged element is moved in the
-// DOM live; when the finger lifts, onDrop(fromIndex, toIndex) receives the
-// position among the sortable siblings before and after the drag.
+// HTML5 drag events do not fire on touch in the Android WebView, so the drag is
+// built on raw input events. Everything that does not depend on where the input
+// came from sits in _runDragSort: the element is moved in the DOM live, the page
+// auto-scrolls near the edges, and on release onDrop(fromIndex, toIndex)
+// receives the position among the sortable siblings before and after the drag.
+// Two drivers feed it: pointer events for a grip handle (touch-action: none, so
+// the browser never claims that gesture) and touch events for a hold on a whole
+// row (there the browser may take the gesture away for a scroll, and a
+// pointercancel ends pointer events for good — the touch stream keeps coming).
 const DRAG_GRIP_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
     '<circle cx="9" cy="6" r="1.8"/><circle cx="15" cy="6" r="1.8"/>' +
     '<circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/>' +
     '<circle cx="9" cy="18" r="1.8"/><circle cx="15" cy="18" r="1.8"/></svg>';
 
-// A tap on a category row toggles it; holding the same row for two seconds picks
-// it up for reordering. Set when the hold fires, so the pointerup that follows
-// does not also count as a tap and collapse what the user just grabbed.
+// A tap on a category row toggles it; holding the same row still picks it up for
+// reordering. Set when the hold fires, so the pointerup that follows does not
+// also count as a tap and collapse what the user just grabbed.
 let _suppressHeaderClick = 0;
 
-// pointerdown -> 2 s without moving -> _startDragSort. Any release, pointer
-// cancel or move past a finger's wobble drops the timer, so an ordinary tap is
-// never delayed.
+// How long the finger must stay put, and how far it may wander meanwhile.
 //
-// Once the row is picked up the page must not scroll. Chromium makes a touchmove
-// listener that is added during a gesture passive, so its preventDefault is
-// ignored; the guard therefore has to exist before the finger goes down, and it
-// has to sit on the list that owns the drag: a non-passive listener higher up
-// (document) would push every scroller in the app off the compositor's fast
-// path. One listener per list, idle until a drag is active.
+// The old pair was 2 s and 6 px. A finger that is being held deliberately still
+// still drifts past 6 px over two seconds, and the WebView hands a scroll a
+// pointercancel once the finger passes its own slop (~8 px) — so the timer died
+// before it could fire and the list scrolled instead. One second sits inside
+// that drift; 16 px (~4 mm) ignores the tremor while a swipe of intent leaves it
+// inside the first frame or two.
+const SORT_HOLD_MS = 1000;
+const SORT_HOLD_SLOP = 16;
+
+// Once a row is picked up the page must not scroll under the finger. Chromium
+// makes a touchmove listener that is added during a gesture passive, so its
+// preventDefault is ignored; the guard therefore has to exist before the finger
+// goes down, and it has to sit on the list that owns the drag: a non-passive
+// listener higher up (document) would push every scroller in the app off the
+// compositor's fast path. One listener per list, idle until a drag is active.
 let _rowSortActive = 0;
 const _rowSortGuarded = new WeakSet();
 function _guardRowSortTouch(container) {
@@ -5760,44 +5775,80 @@ function _guardRowSortTouch(container) {
     }, { passive: false, capture: true });
 }
 
+// touchstart -> SORT_HOLD_MS without travelling more than SORT_HOLD_SLOP ->
+// the row is picked up. An ordinary tap is never delayed: the timer costs
+// nothing unless the finger stays down.
 function _attachLongPressSort(el, container, item, itemSelector, opts, ms) {
     _guardRowSortTouch(container);
-    let timer = 0, sx = 0, sy = 0, pid = null;
-    const stop = () => { if (timer) { clearTimeout(timer); timer = 0; } };
+    const ignored = (t) => !!(t && t.closest && t.closest('.btn-menu-trigger, .category-dropdown-menu, .drag-handle'));
+    let timer = 0, sx = 0, sy = 0, lastY = 0;
+
+    const clearHold = () => {
+        if (timer) { clearTimeout(timer); timer = 0; }
+        el.classList.remove('hold-pending');
+    };
+
+    const fire = () => {
+        timer = 0;
+        el.classList.remove('hold-pending');
+        _suppressHeaderClick = Date.now() + 1500;
+        try { if (navigator.vibrate) navigator.vibrate(20); } catch (_) { }
+        const ok = _startDragSortTouch(container, item, itemSelector, Object.assign({}, opts, {
+            // The click that follows the release must not also toggle the row.
+            onDone: () => { _suppressHeaderClick = Date.now() + 400; }
+        }), lastY);
+        if (!ok) _suppressHeaderClick = 0;
+    };
+
+    // Touch. The hold is measured from touch events, not pointer events, because
+    // a scroll the browser claims mid-gesture cancels the pointer stream even
+    // though the finger is still down.
+    el.addEventListener('touchstart', (ev) => {
+        if (ev.touches.length !== 1) { clearHold(); return; }
+        if (ignored(ev.target)) return;
+        sx = ev.touches[0].clientX;
+        sy = lastY = ev.touches[0].clientY;
+        clearHold();
+        el.classList.add('hold-pending');
+        timer = setTimeout(fire, ms);
+    }, { passive: true });
+    el.addEventListener('touchmove', (ev) => {
+        const tp = ev.touches[0];
+        if (!tp) { clearHold(); return; }
+        lastY = tp.clientY;
+        if (!timer) return;
+        if (Math.abs(tp.clientX - sx) > SORT_HOLD_SLOP || Math.abs(tp.clientY - sy) > SORT_HOLD_SLOP) clearHold();
+    }, { passive: true });
+    el.addEventListener('touchend', clearHold, { passive: true });
+    el.addEventListener('touchcancel', clearHold, { passive: true });
+
+    // Mouse: the desktop shell and an external WebUI in a browser.
     el.addEventListener('pointerdown', (ev) => {
-        if (ev.button !== undefined && ev.button !== 0) return;
-        if (ev.target && ev.target.closest('.btn-menu-trigger, .category-dropdown-menu, .drag-handle')) return;
-        sx = ev.clientX; sy = ev.clientY; pid = ev.pointerId;
-        stop();
-        const type = ev.pointerType || 'touch';
+        if (ev.pointerType !== 'mouse' || ev.button !== 0) return;
+        if (ignored(ev.target)) return;
+        sx = ev.clientX; sy = ev.clientY;
+        clearHold();
+        el.classList.add('hold-pending');
         timer = setTimeout(() => {
             timer = 0;
+            el.classList.remove('hold-pending');
             _suppressHeaderClick = Date.now() + 1500;
-            try { if (navigator.vibrate) navigator.vibrate(20); } catch (_) { }
-            // The pointer is still down on `el`, so the drag loop can take over at
-            // once; it only needs the fields below.
             const started = _startDragSort({
-                button: 0, pointerType: type, pointerId: pid,
+                button: 0, pointerType: 'mouse', pointerId: ev.pointerId,
                 clientX: sx, clientY: sy, currentTarget: el,
                 preventDefault() { }, stopPropagation() { }
             }, container, item, itemSelector, Object.assign({}, opts, {
-                onDone: () => {
-                    // The click that follows the release must not also toggle the row.
-                    _suppressHeaderClick = Date.now() + 400;
-                }
+                onDone: () => { _suppressHeaderClick = Date.now() + 400; }
             }));
             if (!started) _suppressHeaderClick = 0;
         }, ms);
     });
     el.addEventListener('pointermove', (ev) => {
-        if (!timer) return;
-        // Stay under the touch slop (8dp): past it the browser starts scrolling
-        // and a touchmove is no longer cancelable, so the hold would fire too late.
-        if (Math.abs(ev.clientX - sx) > 6 || Math.abs(ev.clientY - sy) > 6) stop();
+        if (!timer || ev.pointerType !== 'mouse') return;
+        if (Math.abs(ev.clientX - sx) > SORT_HOLD_SLOP || Math.abs(ev.clientY - sy) > SORT_HOLD_SLOP) clearHold();
     });
-    el.addEventListener('pointerup', stop);
-    el.addEventListener('pointercancel', stop);
-    el.addEventListener('pointerleave', stop);
+    el.addEventListener('pointerup', clearHold);
+    el.addEventListener('pointercancel', clearHold);
 }
 
 function _mkDragHandle() {
@@ -5820,36 +5871,27 @@ function _scrollParentOf(el) {
 }
 
 // container: element holding the sortable items (direct children matching itemSelector)
-// item:      the element being dragged (the handle's owner)
-// opts.onDrop(from, to), opts.containerClass (added to container while dragging)
-function _startDragSort(e, container, item, itemSelector, opts) {
-    if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
-    e.preventDefault();
-    e.stopPropagation();
+// item:      the element being dragged
+// opts.onDrop(from, to), opts.onCancel(), opts.containerClass (added while dragging)
+// startY:    client Y where the drag begins
+// driver(bind): attaches the listeners of one input source and returns a function
+//   that detaches them. bind.move(clientY) moves the item, bind.end() drops it.
+function _runDragSort(container, item, itemSelector, opts, startY, driver) {
     closeAllMenus();
 
-    const handle = e.currentTarget;
     const siblings = () => Array.from(container.children).filter(c => c.matches(itemSelector));
     const fromIndex = siblings().indexOf(item);
     if (fromIndex < 0) return false;
 
-    try { handle.setPointerCapture(e.pointerId); } catch (_) { }
     item.classList.add('drag-sorting');
     document.documentElement.classList.add('row-sorting');
     _rowSortActive++;
     if (opts.containerClass) container.classList.add(opts.containerClass);
 
     const scroller = _scrollParentOf(item);
-    let lastY = e.clientY;
+    let lastY = startY;
     let rafId = 0;
-
-    // Moving the item in the DOM (insertBefore/after) makes the browser drop the
-    // pointer capture, so it is taken again after every move; the move/up listeners
-    // sit on document so the drag survives even when the capture is lost.
-    const _recapture = () => {
-        if (!handle.isConnected) return;
-        try { if (!handle.hasPointerCapture(e.pointerId)) handle.setPointerCapture(e.pointerId); } catch (_) { }
-    };
+    let done = false;
 
     const place = () => {
         const others = siblings().filter(s => s !== item);
@@ -5864,7 +5906,6 @@ function _startDragSort(e, container, item, itemSelector, opts) {
             const last = others[others.length - 1];
             if (last.nextElementSibling !== item) last.after(item);
         }
-        _recapture();
     };
 
     const tick = () => {
@@ -5879,19 +5920,13 @@ function _startDragSort(e, container, item, itemSelector, opts) {
         if (dy) { scroller.scrollTop += dy; place(); }
         rafId = requestAnimationFrame(tick);
     };
-    rafId = requestAnimationFrame(tick);
 
-    const onMove = (ev) => {
-        if (ev.pointerId !== e.pointerId) return;
-        lastY = ev.clientY;
-        place();
-    };
+    let detach = () => { };
     const finish = (commit) => {
+        if (done) return;
+        done = true;
         cancelAnimationFrame(rafId);
-        document.removeEventListener('pointermove', onMove, true);
-        document.removeEventListener('pointerup', onUp, true);
-        document.removeEventListener('pointercancel', onCancel, true);
-        try { handle.releasePointerCapture(e.pointerId); } catch (_) { }
+        detach();
         item.classList.remove('drag-sorting');
         document.documentElement.classList.remove('row-sorting');
         _rowSortActive = Math.max(0, _rowSortActive - 1);
@@ -5901,14 +5936,71 @@ function _startDragSort(e, container, item, itemSelector, opts) {
         if (commit && toIndex !== fromIndex && toIndex >= 0) opts.onDrop(fromIndex, toIndex);
         else if (toIndex !== fromIndex && opts.onCancel) opts.onCancel();
     };
-    const onUp = (ev) => { if (ev.pointerId === e.pointerId) finish(true); };
-    // A cancel that fires only because the item was moved in the DOM must not end
-    // the drag: treat it as a drop, which keeps the position the user reached.
-    const onCancel = (ev) => { if (ev.pointerId === e.pointerId) finish(true); };
-    document.addEventListener('pointermove', onMove, true);
-    document.addEventListener('pointerup', onUp, true);
-    document.addEventListener('pointercancel', onCancel, true);
+
+    rafId = requestAnimationFrame(tick);
+    detach = driver({
+        move: (y) => { if (y || y === 0) { lastY = y; place(); } },
+        end: () => finish(true)
+    });
     return true;
+}
+
+// Pointer driver: a grip handle with touch-action: none. Moving the item in the
+// DOM (insertBefore/after) makes the browser drop the pointer capture, so it is
+// taken again after every move; the listeners sit on document so the drag
+// survives even when the capture is lost.
+function _startDragSort(e, container, item, itemSelector, opts) {
+    if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return false;
+    e.preventDefault();
+    e.stopPropagation();
+    const handle = e.currentTarget;
+    return _runDragSort(container, item, itemSelector, opts, e.clientY, (bind) => {
+        try { handle.setPointerCapture(e.pointerId); } catch (_) { }
+        const recapture = () => {
+            if (!handle.isConnected) return;
+            try { if (!handle.hasPointerCapture(e.pointerId)) handle.setPointerCapture(e.pointerId); } catch (_) { }
+        };
+        const onMove = (ev) => {
+            if (ev.pointerId !== e.pointerId) return;
+            bind.move(ev.clientY);
+            recapture();
+        };
+        const onUp = (ev) => { if (ev.pointerId === e.pointerId) bind.end(); };
+        // A cancel that fires only because the item was moved in the DOM must not
+        // end the drag: treat it as a drop, which keeps the position reached.
+        const onCancel = (ev) => { if (ev.pointerId === e.pointerId) bind.end(); };
+        document.addEventListener('pointermove', onMove, true);
+        document.addEventListener('pointerup', onUp, true);
+        document.addEventListener('pointercancel', onCancel, true);
+        return () => {
+            document.removeEventListener('pointermove', onMove, true);
+            document.removeEventListener('pointerup', onUp, true);
+            document.removeEventListener('pointercancel', onCancel, true);
+            try { handle.releasePointerCapture(e.pointerId); } catch (_) { }
+        };
+    });
+}
+
+// Touch driver: a hold on a whole row. The scroll the browser had already
+// started for this gesture is stopped by _guardRowSortTouch, and the finger is
+// followed through touchmove/touchend, which keep firing after a pointercancel.
+function _startDragSortTouch(container, item, itemSelector, opts, startY) {
+    return _runDragSort(container, item, itemSelector, opts, startY, (bind) => {
+        const onMove = (ev) => {
+            if (ev.cancelable) ev.preventDefault();
+            const tp = ev.touches && ev.touches[0];
+            if (tp) bind.move(tp.clientY);
+        };
+        const onEnd = () => bind.end();
+        document.addEventListener('touchmove', onMove, { passive: false, capture: true });
+        document.addEventListener('touchend', onEnd, true);
+        document.addEventListener('touchcancel', onEnd, true);
+        return () => {
+            document.removeEventListener('touchmove', onMove, true);
+            document.removeEventListener('touchend', onEnd, true);
+            document.removeEventListener('touchcancel', onEnd, true);
+        };
+    });
 }
 
 // Moves one routing rule to a new position (drag & drop). The list re-renders
@@ -6708,16 +6800,16 @@ const TCPING_TIMEOUT_MS = 1000;
 const TCPING_CONCURRENCY = NODE_TEST_CONCURRENCY * 2;
 
 // "Check HTTP" = real delay, modelled on v2rayNG's RealPingWorkerService.startRealPing:
-//   1. TCP pre-check (1 s) of the node's server. A dead server is reported at once instead of
-//      starting xray and waiting out the probe. Skipped for UDP transports (hysteria2,
-//      wireguard, masque, kcp/quic, h3), exactly like v2rayNG skips hysteria2/wireguard/h3.
+//   1. No TCP pre-check: the HTTP probe alone decides. A server that does not answer a quick
+//      TCPing (slow handshake, CDN, resolver differences) can still carry traffic.
 //   2. An isolated xray with no inbound. Its `observatory` dials the test URL through the node's
 //      outbound by itself (routing bypassed) and `xhuskydg_helper obsprobe` reads the result over
 //      xray's gRPC API (`api.listen`, only ObservatoryService enabled). Observatory selectors
 //      match by tag PREFIX, so "proxy" also observes a chain's "proxy-hop1"; the result is picked
-//      by exact tag. The observatory (xray-core patched, see
-//      xray-core-observatory-second-request.patch) sends the probe request TWICE on one
-//      connection and reports the delay of the second, so TCP/TLS handshakes are not counted.
+//      by exact tag. The observatory (Xray fork commit "observatory: probe twice on one
+//      keep-alive connection", see docs/DEVELOPMENT.md §6.4) sends the probe request TWICE on one
+//      connection and reports the faster one, like v2rayNG's measureInstDelay, so the TCP / proxy /
+//      TLS handshakes are not counted.
 //      Each request has a 5 s timeout, so OBS_WAIT_MS leaves room for both plus xray start-up.
 //   3. The test URLs are v2rayNG's defaults (AppConfig.DELAY_TEST_URL / DELAY_TEST_URL2): an
 //      HTTPS generate_204, timed on the second request (no handshake). A single-node
@@ -6804,7 +6896,7 @@ function _resolveNodeConfigStr(node) {
 
 // Where the node's traffic first leaves the device: { host, port, udp } or null.
 // A chain's first hop is the one dialed directly, so that is the one tested.
-// udp = the transport is not TCP (TCPing does not apply and the real-delay pre-check is skipped).
+// udp = the transport is not TCP (TCPing does not apply).
 const _UDP_PROTOCOLS = ['wireguard', 'hysteria', 'masque'];
 const _UDP_NETWORKS = ['kcp', 'mkcp', 'quic', 'hysteria', 'masque'];
 function _nodeProbeTarget(cfg) {
@@ -6834,14 +6926,12 @@ function _nodeProbeTarget(cfg) {
     return { host, port, udp };
 }
 
-// The address(es) to time. With "Use system DNS resolver to resolve outbound domain" on, the
-// server domain is resolved the same way xray will resolve it (and the lookup is shared with
-// the probe that follows); the helper then times a handshake to those IPs. Otherwise — or when
-// nothing could be resolved — the helper resolves the name itself.
+// The IP address(es) to time, comma-separated, or '' when nothing could be resolved. tcping takes
+// IPs only, so the lookup always happens here: IP literal, then dns.hosts, then `dnsjson` against
+// explicit servers (whatever "Use system DNS resolver to resolve outbound domain" says).
 async function _resolveDialHosts(baseCfgStr, target) {
-    // Reserved local names (localdns, gateway.local, ...) are never looked up by the system
-    // resolver, neither here nor by the helper: map them to their known addresses, or to
-    // loopback, and hand the helper an IP only.
+    // Reserved local names (localdns, gateway.local, ...) are never looked up by a resolver:
+    // map them to their known addresses, or to loopback.
     if (_isReservedLocalName(target.host)) {
         const name = String(target.host).toLowerCase();
         let ips = [];
@@ -6856,18 +6946,23 @@ async function _resolveDialHosts(baseCfgStr, target) {
         }
         return (ips.length ? ips : ['127.0.0.1']).join(',');
     }
+    if (isIpAddr(target.host)) return target.host;
+    let name = target.host;
     try {
-        const cfg = JSON.parse(baseCfgStr);
-        if (cfg.dns && typeof cfg.dns === 'object') cfg.dns.hosts = { ...DEFAULT_DNS_HOSTS };
-        const out = await resolveOutboundViaSystemDns(JSON.stringify(cfg), {
-            cache: true,
-            timeoutMs: SYSDNS_PROBE_TIMEOUT_MS
-        });
-        const h = JSON.parse(out).dns?.hosts?.[target.host];
-        const ips = (Array.isArray(h) ? h : [h]).filter(x => typeof x === 'string' && /^[0-9a-fA-F:.]+$/.test(x));
+        const hosts = { ...DEFAULT_DNS_HOSTS, ...(JSON.parse(baseCfgStr).dns?.hosts || {}) };
+        const h = [].concat(hosts[name] || hosts[name.toLowerCase()] || []);
+        const ips = h.filter(x => typeof x === 'string' && isIpAddr(x));
         if (ips.length) return ips.join(',');
-    } catch (e) { /* fall through to the plain name */ }
-    return target.host;
+        if (typeof h[0] === 'string' && h[0].includes('.')) name = h[0];   // hosts alias to another domain
+    } catch (e) { /* resolve the name below */ }
+    // Remote WebUI: the browser has no dnsjson and no system DNS list. /api/tcping resolves names on
+    // the device (root: DnsRefresh.resolveForTcping, non-root: InetAddress), so hand it the name.
+    if (window.MV_REMOTE) return name;
+    let servers = _getOutboundResolverServers();
+    if (!servers.length) servers = _getSystemDnsServers();
+    const timeout = new Promise(r => setTimeout(() => r([]), SYSDNS_PROBE_TIMEOUT_MS));
+    const ips = await Promise.race([_resolveDomainCached(name, servers), timeout]);
+    return ips.slice(0, 8).join(',');                          // the remote API caps the list at 8
 }
 
 // One TCP handshake timed by `xhuskydg_helper tcping`. Returns ms (>= 1), or -1 on failure.
@@ -6922,6 +7017,16 @@ function _buildXrayTestInbound(baseCfgStr, slot, mode = 'socks', probeUrl = DELA
     }
     if (MV_NONROOT) _stripSockoptMarks(xrayConfigObj);
     return { testIp, testPort, tmpFile, configStr: JSON.stringify(xrayConfigObj) };
+}
+
+// Same DNS pins a real connect gets: the node's server domain, and `localdns` (the default
+// outbound-resolve server, which the probe xray cannot resolve without this entry).
+async function _pinProbeDns(configStr) {
+    const pinned = await resolveOutboundViaSystemDns(configStr, {
+        cache: true,
+        timeoutMs: SYSDNS_PROBE_TIMEOUT_MS
+    });
+    return injectLocalDnsHost(pinned);
 }
 
 // Builds the probe script. The spawned xray is bounded three ways: an explicit
@@ -7093,7 +7198,10 @@ async function _runTcping(node, show, fallback) {
         return;
     }
     const host = await _resolveDialHosts(baseCfgStr, target);
+    _logDial(log, target, host);
+    if (!host) { show("?", PING_RED); return; }
     const ms = await _tcpPing(host, target.port, TCPING_TIMEOUT_MS);
+    log(`tcping: ${ms >= 0 ? ms + 'ms' : 'failed'}`);
     if (ms >= 0) show(`${ms}ms`, PING_GREEN); else show("?", PING_RED);
 }
 
@@ -7153,10 +7261,7 @@ async function _runRealDelay(node, show, fallback) {
         target = _nodeProbeTarget(JSON.parse(baseCfgStr));
     } catch (e) { show("?", PING_RED); return; }
 
-    if (target && !target.udp) {
-        const host = await _resolveDialHosts(baseCfgStr, target);
-        if (await _tcpPing(host, target.port, TCPING_TIMEOUT_MS) < 0) { show("?", PING_RED); return; }
-    }
+    if (target) log(`server: ${target.host}:${target.port}`);
 
     const ms = await _probeRealDelay(baseCfgStr, !!fallback);
     if (ms >= 0) show(`${ms}ms`, PING_GREEN); else show("?", PING_RED);
@@ -7164,7 +7269,7 @@ async function _runRealDelay(node, show, fallback) {
 
 // Check IP: the egress address, fetched by the HTTP bridge through a throwaway socks inbound
 // (the observatory cannot return a body).
-async function _runIpCheck(node, show) {
+async function _runIpCheck(node, show, log) {
     let baseCfgStr;
     try { baseCfgStr = _resolveNodeConfigStr(node); } catch (e) { show("?", PING_RED); return; }
 
@@ -7182,7 +7287,7 @@ async function _runIpCheck(node, show) {
         });
         const configB64 = utoa(finalizeSockopt(finalConfig));
         const probe = await _startProbeXray(tmpFile, configB64);
-        if (!probe) { show("?", PING_RED); return; }
+        if (!probe) { log('xray: could not start'); show("?", PING_RED); return; }
         let ip = '';
         try {
             // xray needs a moment to open its inbound, so a refused connection is retried.
@@ -7193,6 +7298,7 @@ async function _runIpCheck(node, show) {
                     timeoutMs: 3000
                 });
                 ip = r.ok ? r.body.trim() : '';
+                if (!ip) log(`ip request #${i + 1}: ${r.error || 'HTTP ' + r.status}`);
                 if (!ip && i < 3) await _sleep(500);
             }
         } finally {
@@ -7221,11 +7327,37 @@ async function _execNodeProbe(node, category, mode, opts = {}) {
         else await _runIpCheck(node, show);
     } catch (e) {
         console.warn('[probe] failed', mode, e);
+        log(`error: ${e && e.message || e}`);
         show("?", PING_RED);
     }
 }
 
 const _TEST_TOAST_KEY = { tcp: 'toast_tcping', http: 'toast_check_http', ip: 'toast_check_ip' };
+
+const _TEST_LOG_MODE_KEY = { tcp: 'menu_tcping', http: 'menu_check_http', ip: 'menu_check_ip' };
+
+// What is about to be dialed.
+function _logDial(log, target, host) {
+    log(`server: ${target.host}:${target.port}`);
+    log(host ? `resolve: ${host}` : 'resolve: failed');
+}
+
+function showTestLog(title, text) {
+    document.getElementById('test-log-title').textContent = title;
+    document.getElementById('test-log-body').textContent = text;
+    document.getElementById('test-log-overlay').style.display = 'flex';
+}
+
+function closeTestLog() {
+    document.getElementById('test-log-overlay').style.display = 'none';
+}
+
+function copyTestLog() {
+    navigator.clipboard.writeText(document.getElementById('test-log-body').textContent).then(
+        () => showToast(t('testlog_copied'), 'success'),
+        () => showToast(t('toast_log_copy_fail'), 'error')
+    );
+}
 
 // Whole category. A category already running the same test is left alone.
 async function _pingCategory(category, mode) {
@@ -7236,8 +7368,12 @@ async function _pingCategory(category, mode) {
     _runningCategoryTests.add(guard);
     try {
         const limit = mode === 'tcp' ? TCPING_CONCURRENCY : NODE_TEST_CONCURRENCY;
-        await parallelWithLimit(catData.nodes.filter(n => !_isGroupNode(n)), limit,
-            (node) => _execNodeProbe(node, category, mode, { fallback: false }));
+        // One buffer per node, so concurrent tests do not interleave their lines.
+        const nodes = catData.nodes.filter(n => !_isGroupNode(n));
+        const logs = nodes.map(n => [`[${n.remark || n.name || n.id}]`]);
+        await parallelWithLimit(nodes.map((node, i) => ({ node, log: logs[i] })), limit,
+            ({ node, log }) => _execNodeProbe(node, category, mode, { fallback: false, log }));
+        return logs.map(l => l.join('\n')).join('\n\n');
     } finally {
         _runningCategoryTests.delete(guard);
     }
@@ -7249,7 +7385,8 @@ async function runCategoryTest(event, category, mode) {
     closeAllMenus();
     if (_runningCategoryTests.has(mode + '\u0000' + category)) return;
     showToast(`${t(_TEST_TOAST_KEY[mode])}${category}...`, 'info');
-    await _pingCategory(category, mode);
+    const log = await _pingCategory(category, mode);
+    if (log) showTestLog(`${t(_TEST_LOG_MODE_KEY[mode])} - ${category}`, log);
 }
 
 async function runNodeTest(event, category, nodeId, mode) {
@@ -7330,7 +7467,8 @@ async function _fetchNodeLoc(node) {
     // A dead server fails fast instead of starting xray and waiting out the request.
     if (target && !target.udp) {
         const host = await _resolveDialHosts(baseCfgStr, target);
-        if (await _tcpPing(host, target.port, TCPING_TIMEOUT_MS * 2) < 0) return '';
+        // unresolved here -> no pre-check, xray may still resolve it with its own DNS
+        if (host && await _tcpPing(host, target.port, TCPING_TIMEOUT_MS * 2) < 0) return '';
     }
 
     const slot = await _acquireTestSlot();
@@ -8476,6 +8614,7 @@ function stopLatencyMonitor() {
     const dot = document.getElementById('latency-status-dot');
     dot && dot.classList.remove('live');
     renderNetworkInterfaceInfo('');
+    try { if (MV_NONROOT && window.ksu && typeof ksu.latencyProbeReset === 'function') ksu.latencyProbeReset(); } catch (e) { /* older APK */ }
     execShell(`${MODDIR}/bin/xhuskydg_helper proxy_control stop_monitor_latency`, () => {});
 }
 
@@ -8516,24 +8655,39 @@ function stopLatencyPolling() {
 const _LATENCY_ADDR_SPLIT_MARKER = '___ADDR_INFO_SPLIT___';
 
 // Non-root has no backend probe loop (no service.sh / latency.c), so the UI probes xray's SOCKS
-// inbound itself on every tick. A probe can take up to --max-time, longer than the tick, hence
-// the in-flight guard.
+// inbound itself on every tick. Like latency.c (and v2rayNG's measureDelay), ksu.latencyProbe keeps
+// one connection through the proxy open and times only the request on it, so the proxy handshake
+// to the node is not counted. A probe can take longer than the tick, hence the in-flight guard.
+// Remote mode / an older APK without the bridge call falls back to a fresh request per tick.
 let _latencyBusy = false;
 
-function pollLatencyNonRoot() {
-    if (_latencyBusy) return;
-    _latencyBusy = true;
-    httpRequest({
+function _latencyProbeKeepAlive() {
+    return new Promise((resolve) => {
+        const cbId = `cb_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+        window[cbId] = (ms) => { delete window[cbId]; resolve(typeof ms === 'number' && ms > 0 ? ms : null); };
+        try { ksu.latencyProbe(SOCKS_TEST_ADDR, SOCKS_TEST_PORT, cbId); }
+        catch (e) { delete window[cbId]; resolve(null); }
+    });
+}
+
+function _latencyProbeFresh() {
+    return httpRequest({
         url: 'http://gstatic.com/generate_204',
         socks: `${SOCKS_TEST_ADDR}:${SOCKS_TEST_PORT}`,
         schemes: 'http',
         maxRedirects: 0,
         timeoutMs: 3000,
         failOnError: false
-    }).then((res) => {
+    }).then((res) => (res.ok && res.ttfbMs > 0) ? res.ttfbMs : null);   // time to first byte
+}
+
+function pollLatencyNonRoot() {
+    if (_latencyBusy) return;
+    _latencyBusy = true;
+    const keepAlive = !!(window.ksu && typeof ksu.latencyProbe === 'function');
+    (keepAlive ? _latencyProbeKeepAlive() : _latencyProbeFresh()).then((ms) => {
             _latencyBusy = false;
             if (!_isLatencyTabActive() || document.hidden) return;   // left the tab meanwhile
-            const ms = (res.ok && res.ttfbMs > 0) ? res.ttfbMs : null;   // time to first byte
             _latencySamples.push({ ms });
             if (_latencySamples.length > LATENCY_MAX_SAMPLES) _latencySamples.shift();
             const dot = document.getElementById('latency-status-dot');

@@ -8,7 +8,7 @@
  *     CLASSPATH=<base.apk> app_process /system/bin --nice-name=mv2r_dnsrefresh \
  *         com.seleneling.proxy.DnsRefreshMain <config> <xhuskydg_helper>
  *
- * It rewrites the config and prints "changed" / "unchanged" / "skipped: ...". xray is soft restarted every time (restart_xray: firewall and ip rules stay, only the tun is recreated). */
+ * It rewrites the config and prints "changed" / "unchanged" / "skipped: ...". xray is soft restarted (restart_xray: firewall and ip rules stay, only the tun is recreated) when the pins changed or the active interface switched; if the pins are unchanged on the same interface xray keeps running. */
 #include "common.h"
 #include "service.h"
 #include <stdio.h>
@@ -27,7 +27,9 @@
 
 extern char **environ;
 
-static char g_apk_copy[300];                      /* <moddir>/app.apk: own read-only copy, independent of /data/app */
+static char g_last_iface[64];                     /* active interface at the last refresh / start (guarded by g_lock) */
+static char g_apk_copy[300];                    /* <moddir>/app.apk: own read-only copy, independent of /data/app */
+static pthread_mutex_t g_apk_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static bool apk_ok(const char *p) { return p[0] == '/' && access(p, R_OK) == 0; }
 
@@ -51,10 +53,11 @@ static bool copy_apk(const char *src, const char *dst)
  * installed APK once, found with `pm path`. The daemon never runs the app's /data/app path directly. */
 bool find_apk(char *out, size_t cap)
 {
+    pthread_mutex_lock(&g_apk_mu);
     snprintf(g_apk_copy, sizeof g_apk_copy, "%s/app.apk", g_moddir);
-    if (apk_ok(g_apk_copy)) { snprintf(out, cap, "%s", g_apk_copy); return true; }
+    if (apk_ok(g_apk_copy)) { snprintf(out, cap, "%s", g_apk_copy); pthread_mutex_unlock(&g_apk_mu); return true; }
     FILE *f = popen("/system/bin/pm path " APP_PACKAGE " 2>/dev/null", "r");
-    if (!f) return false;
+    if (!f) { pthread_mutex_unlock(&g_apk_mu); return false; }
     char line[512];
     bool ok = false;
     while (fgets(line, sizeof line, f)) {
@@ -67,11 +70,12 @@ bool find_apk(char *out, size_t cap)
     }
     pclose(f);
     if (ok) snprintf(out, cap, "%s", g_apk_copy);
+    pthread_mutex_unlock(&g_apk_mu);
     return ok;
 }
 
 /* runs the Java helper, collects stdout (first line) with a hard timeout; returns false on spawn / timeout */
-static bool run_java(const char *apk, const char *cfg, const char *helper, char *res, size_t cap)
+bool run_app_main(const char *apk, const char *cls, const char *arg1, const char *arg2, int timeout_ms, char *res, size_t cap)
 {
     int pfd[2];
     res[0] = 0;
@@ -87,14 +91,14 @@ static bool run_java(const char *apk, const char *cfg, const char *helper, char 
         envp[e++] = cp;
         for (char **x = environ; *x && e < 62; x++) if (strncmp(*x, "CLASSPATH=", 10)) envp[e++] = *x;
         envp[e] = NULL;
-        char *argv[] = { "app_process", "/system/bin", "--nice-name=mv2r_dnsrefresh",
-                         "com.seleneling.proxy.DnsRefreshMain", (char *)cfg, (char *)helper, NULL };
+        char *argv[] = { "app_process", "/system/bin", "--nice-name=mv2r_helper",
+                         (char *)cls, (char *)arg1, (char *)arg2, NULL };   /* NULL args end the list */
         execve("/system/bin/app_process", argv, envp);
         _exit(127);
     }
     close(pfd[1]);
     size_t len = 0;
-    int64_t end = u_mono_ms() + REFRESH_TIMEOUT_MS;
+    int64_t end = u_mono_ms() + timeout_ms;
     bool timed_out = false;
     for (;;) {
         int64_t left = end - u_mono_ms();
@@ -114,6 +118,11 @@ static bool run_java(const char *apk, const char *cfg, const char *helper, char 
     int st; waitpid(pid, &st, 0);
     char *nl = strchr(res, '\n'); if (nl) *nl = 0;
     return !timed_out;
+}
+
+static bool run_java(const char *apk, const char *cfg, const char *helper, char *res, size_t cap)
+{
+    return run_app_main(apk, "com.seleneling.proxy.DnsRefreshMain", cfg, helper, REFRESH_TIMEOUT_MS, res, cap);
 }
 
 /* Executed by the control executor (verb `dns_refresh`). 0 = nothing to do / done, -1 = failed */
@@ -136,15 +145,30 @@ int dns_refresh_run(void)
     int rc = 0;
     if (!ok) log_msg("dns refresh: helper failed or timed out, restarting xray with the old config");
     else if (strcmp(res, "changed") && strcmp(res, "unchanged")) log_msg("dns refresh: %s", res[0] ? res : "no output");
-    /* Always restart on a network change, whether or not the pins differ: the old connections and the sockets
-     * bound to the old network are dead either way. */
+
+    char cur_if[64] = "";
+    if (get_routed_interface(cur_if, sizeof cur_if) < 0) cur_if[0] = 0;
+    bool unchanged = ok && (!strcmp(res, "unchanged") || !strncmp(res, "skipped: ", 9));
+    bool pins_changed = !unchanged;                               /* failure counts as "changed": keep the old behaviour */
+    bool same_iface = g_last_iface[0] && cur_if[0] && !strcmp(cur_if, g_last_iface);
+
     if (proc_running("xray")) {
-        log_msg("dns refresh: %s, restarting xray", ok && !strcmp(res, "changed") ? "pins updated" : "pins unchanged");
-        rc = restart_xray();                    /* closes the direct window itself */
-        if (rc < 0) { root_direct_window(false); rc = -1; }
+        if (!pins_changed && same_iface) {
+            /* Same interface and the pins did not change: nothing in xray is stale (this is the periodic address/RA
+             * noise of cellular interfaces). Do not kill xray or recreate the tun, just give uid 0 its normal routing back. */
+            log_msg("dns refresh: pins unchanged on %s, keeping xray running", cur_if);
+            root_direct_window(false);
+        } else {
+            /* Pins changed or the active interface really switched: the old connections and the sockets bound to the
+             * old network are dead, restart. */
+            log_msg("dns refresh: %s, restarting xray", pins_changed ? "pins updated" : "pins unchanged, interface changed");
+            rc = restart_xray();                /* closes the direct window itself */
+            if (rc < 0) { root_direct_window(false); rc = -1; }
+        }
     } else {
         root_direct_window(false);
     }
+    snprintf(g_last_iface, sizeof g_last_iface, "%s", cur_if);
     pthread_mutex_unlock(&g_lock);
     return rc;
 }
@@ -160,4 +184,10 @@ void dns_refresh_prepare(void)
     if (!find_apk(apk, sizeof apk)) { log_msg("dns refresh before start: cannot find the app's APK"); return; }
     if (!run_java(apk, cfg, helper, res, sizeof res)) { log_msg("dns refresh before start: helper failed or timed out"); return; }
     log_msg("dns refresh before start: %s", res[0] ? res : "no output");
+    /* remember the network xray is about to start on, so the first periodic refresh can tell "same interface" */
+    char ifn[64] = "";
+    if (get_routed_interface(ifn, sizeof ifn) < 0) ifn[0] = 0;
+    pthread_mutex_lock(&g_lock);
+    snprintf(g_last_iface, sizeof g_last_iface, "%s", ifn);
+    pthread_mutex_unlock(&g_lock);
 }

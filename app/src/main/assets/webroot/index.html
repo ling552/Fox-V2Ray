@@ -448,6 +448,13 @@
                         </div>
                     </div>
                     <div class="setting-item-row toggle-row">
+                        <label for="set-rootengine"><span data-i18n="lbl_rootengine">Root engine</span><small data-i18n="desc_rootengine">Choose the approach that will proxy your traffic</small></label>
+                        <select id="set-rootengine">
+                            <option value="tun">TUN</option>
+                            <option value="bpf2socks">bpf2socks</option>
+                        </select>
+                    </div>
+                    <div class="setting-item-row toggle-row">
                         <label for="set-allowtether"><span data-i18n="lbl_allowtether">Allow Tether from Proxy</span><small data-i18n="desc_allowtether">Route tethered/hotspot clients through the proxy. Disable to let them bypass the proxy and use the direct connection.</small></label>
                         <input type="checkbox" id="set-allowtether" checked>
                     </div>
@@ -935,6 +942,7 @@
                     <a class="about-link" data-about-link="xray" href="#" target="_blank" rel="noopener noreferrer" onclick="openExternalLink(event, this)"><span>Xray-core</span><svg class="about-link-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
                     <a class="about-link" data-about-link="openxtun" href="#" target="_blank" rel="noopener noreferrer" onclick="openExternalLink(event, this)"><span>openxtun</span><svg class="about-link-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
                     <a class="about-link" data-about-link="curl" href="#" target="_blank" rel="noopener noreferrer" onclick="openExternalLink(event, this)"><span>curl-android</span><svg class="about-link-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
+                    <a class="about-link" data-about-link="bpf2socks" href="#" target="_blank" rel="noopener noreferrer" onclick="openExternalLink(event, this)"><span>bpf2socks</span><svg class="about-link-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
                     <p class="about-license" data-i18n="about_license">Open source under the GNU General Public License v3.0.</p>
                 </div>
             </section>
@@ -1169,6 +1177,21 @@
     <script src="geoassets.js"></script>
     <script src="backnav.js"></script>
     <div id="toast-container" class="toast-container"></div>
+
+    <!-- Log of a category node test; see showTestLog() in main.js -->
+    <div id="test-log-overlay" class="modal-overlay update-overlay" style="display: none;">
+        <div class="update-dialog" role="dialog" aria-modal="true" aria-labelledby="test-log-title">
+            <div class="update-dialog-head">
+                <div class="update-dialog-titles"><h2 id="test-log-title"></h2></div>
+                <button type="button" class="modal-icon-btn" id="test-log-x" onclick="closeTestLog()" aria-label="Close">&#10005;</button>
+            </div>
+            <pre class="update-notes" id="test-log-body" style="margin:0; white-space:pre-wrap; font:12px ui-monospace,monospace; user-select:text;"></pre>
+            <div class="update-dialog-actions">
+                <button type="button" class="btn btn-secondary" onclick="closeTestLog()" data-i18n="btn_update_close">Close</button>
+                <button type="button" class="btn btn-primary" onclick="copyTestLog()" data-i18n="testlog_copy">Copy</button>
+            </div>
+        </div>
+    </div>
 
     <!-- App update popup with release notes; see updatecheck.js -->
     <div id="update-modal-overlay" class="modal-overlay update-overlay" style="display: none;">

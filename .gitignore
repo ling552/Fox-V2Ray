@@ -4,6 +4,11 @@
 /module/bin/*/xhuskydg_helper
 /module/bin/*/xhuskydg_helper.version
 /module/bin/*/busybox
+/module/bin/*/bpf2socks
+/module/bin/*/bpf2socks.version
+
+# vendored bpf2socks: its Makefile writes here
+/native/bpf2socks/build/
 
 # Android app
 /app/src/main/jniLibs/
@@ -11,6 +16,8 @@
 /build/
 .gradle/
 local.properties
+# toolchains downloaded by ./build.sh --prepare (JDK, Go, Android SDK/NDK)
+/.toolchain/
 *.jks
 *.keystore
 MV2R_KEYSTORE.env

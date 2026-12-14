@@ -64,10 +64,11 @@ if unzip -l "$ZIPFILE" 2>/dev/null | grep -q "lib/$ABI/libxray.so"; then
     ui_print "- Extracting Xray-core for $ABI (from APK)..."
     LIBTMP="${TMPDIR:-/data/local/tmp}/mv_lib"
     rm -rf "$LIBTMP"; mkdir -p "$LIBTMP"
-    unzip -j -o "$ZIPFILE" "lib/$ABI/libxray.so" "lib/$ABI/libxhuskydg_helper.so" \
+    unzip -j -o "$ZIPFILE" "lib/$ABI/libxray.so" "lib/$ABI/libxhuskydg_helper.so" "lib/$ABI/libbpf2socks.so" \
         -d "$LIBTMP" >&2 || abort "! Failed to extract $ABI binaries"
     mv -f "$LIBTMP/libxray.so"            "$MODPATH/bin/xray"
     mv -f "$LIBTMP/libxhuskydg_helper.so" "$MODPATH/bin/xhuskydg_helper"
+    mv -f "$LIBTMP/libbpf2socks.so"        "$MODPATH/bin/bpf2socks"
     rm -rf "$LIBTMP"
 else
     ui_print "- Extracting Xray-core for $ABI..."
@@ -98,7 +99,7 @@ unzip -j -o "$ZIPFILE" "module.prop"      -d "$MODPATH" >&2 || abort "! Failed t
 #    silently at boot with no indication of why.
 # ---------------------------------------------------------------------------
 ui_print "- Verifying payload..."
-for f in bin/xray bin/xhuskydg_helper bin/geoip.dat bin/geosite.dat \
+for f in bin/xray bin/xhuskydg_helper bin/bpf2socks bin/geoip.dat bin/geosite.dat \
          service.sh uninstall.sh action.sh; do
     [ -s "$MODPATH/$f" ] || abort "! Missing or empty after extraction: $f"
 done

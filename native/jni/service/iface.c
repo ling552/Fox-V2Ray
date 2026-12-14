@@ -64,7 +64,7 @@ static bool iface_for_table(int tbl, char *out, size_t cap)
 }
 
 /* routing table netd uses for an interface */
-static int table_for_iface(const char *iface)
+int table_for_iface(const char *iface)
 {
     int idx = read_table_index(iface);
     if (idx >= 0) return idx;
@@ -180,6 +180,92 @@ static int auto_upstream(char *out, size_t cap)
     return -1;
 }
 
+/* ---- "auto_workaround": always pin xray to the physical network Android itself reports ----
+ * For ROMs / VPN setups where netd's default rule is missing or misleading. app_process takes about a second, so
+ * it runs outside g_lock and the answer is cached. */
+static pthread_mutex_t g_real_mu = PTHREAD_MUTEX_INITIALIZER;
+static char g_real[IF_NAMESIZE];
+static int64_t g_real_at;
+
+static bool is_workaround(void)
+{
+    char want[64];
+    settings_query("upstreamIface", want, sizeof want);
+    return !strcmp(want, "auto_workaround");
+}
+
+void real_iface_refresh(void)
+{
+    char apk[512], res[64] = "";
+    char act[64];
+    /* normal mode only needs Java for the backup rule, once netd offers nothing */
+    if (!is_workaround() && (get_active_interface(act, sizeof act) == 0 || fallback_upstream(act, sizeof act) == 0)) return;
+    bool ok = find_apk(apk, sizeof apk) &&
+              run_app_main(apk, "com.seleneling.proxy.GetRealInterface", NULL, NULL, 8000, res, sizeof res);
+    u_trim(res);
+    if (!ok) log_msg("auto (workaround): GetRealInterface failed");
+    if (strlen(res) >= IF_NAMESIZE || !strncmp(res, "tun", 3) || !strcmp(res, TUN_NAME) || !if_nametoindex(res)) res[0] = 0;
+    pthread_mutex_lock(&g_real_mu);
+    snprintf(g_real, sizeof g_real, "%s", res);
+    g_real_at = u_mono_ms();
+    pthread_mutex_unlock(&g_real_mu);
+}
+
+/* cached answer if it still has a default route, else the best network netd has set up */
+static int workaround_upstream(char *out, size_t cap)
+{
+    pthread_mutex_lock(&g_real_mu);
+    snprintf(out, cap, "%s", g_real);
+    pthread_mutex_unlock(&g_real_mu);
+    if (out[0] && table_usable(table_for_iface(out))) return 0;
+    out[0] = 0;
+    return fallback_upstream(out, cap);
+}
+
+/* refresh on network events; on idle ticks only when empty (5 s) or old (60 s) */
+static void real_iface_poll(bool event)
+{
+    pthread_mutex_lock(&g_real_mu);
+    int64_t age = u_mono_ms() - g_real_at;
+    bool stale = event || !g_real_at || age > (g_real[0] ? 60000 : 5000);
+    pthread_mutex_unlock(&g_real_mu);
+    if (stale) real_iface_refresh();
+}
+
+/* ---- backup rule: only reached when nothing before it routed xray (netd's default rule missing) ---- */
+static nl_rule backup_rule(int fam)
+{
+    nl_rule r = NL_RULE(fam);
+    r.has_uid = true; r.uid_lo = r.uid_hi = MV_XRAY_UID;
+    r.pref = RULE_BACKUP_PRIORITY;
+    return r;
+}
+
+void remove_backup_rule(void)
+{
+    nl_rule r4 = backup_rule(AF_INET), r6 = backup_rule(AF_INET6);
+    nl_rule_del_all(&r4); nl_rule_del_all(&r6);
+}
+
+/* default network, else what netd or Java still knows. With no answer the old rule is kept. */
+static void apply_backup_rule(void)
+{
+    char ifn[64] = "";
+    if (get_active_interface(ifn, sizeof ifn) < 0 && workaround_upstream(ifn, sizeof ifn) < 0) return;
+    int idx = !strcmp(ifn, TUN_NAME) ? -1 : table_for_iface(ifn);
+    if (idx < 0) return;
+    int fams[] = { AF_INET, AF_INET6 };
+    for (int i = 0; i < 2; i++) {
+        if (nl_uid_rule_exists(fams[i], RULE_BACKUP_PRIORITY, MV_XRAY_UID, idx)) continue;
+        nl_rule r = backup_rule(fams[i]);
+        nl_rule_del_all(&r);
+        r.table = idx;
+        int rc = nl_rule_add(&r);
+        if (rc < 0 && rc != -EEXIST) log_msg("backup uid rule (table %d) add failed: %s", idx, strerror(-rc));
+        else log_msg("backup rule: pref %d uid %u -> %s", RULE_BACKUP_PRIORITY, (unsigned)MV_XRAY_UID, ifn);
+    }
+}
+
 int get_upstream_interface(char *out, size_t cap);
 
 /* Interface xray's sockets leave through: the pinned one when the uid rule is installed (read from the kernel,
@@ -214,6 +300,7 @@ int get_upstream_interface(char *out, size_t cap)
     char want[64];
     settings_query("upstreamIface", want, sizeof want);
     if (!want[0] || !strcmp(want, "auto")) { g_upstream_warned[0] = 0; return auto_upstream(out, cap); }
+    if (!strcmp(want, "auto_workaround")) { g_upstream_warned[0] = 0; return workaround_upstream(out, cap); }
     for (const char *p = want; *p; p++)
         if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') ||
               *p == '_' || *p == '.' || *p == '-')) {
@@ -240,6 +327,7 @@ static int rule_target(char *out, size_t cap)
     char want[64];
     out[0] = 0;
     settings_query("upstreamIface", want, sizeof want);
+    if (!strcmp(want, "auto_workaround")) return workaround_upstream(out, cap);   /* always pinned */
     if (want[0] && strcmp(want, "auto")) {          /* pinned (or invalid / unavailable: get_upstream falls back to auto) */
         char act[64];
         int r = get_upstream_interface(out, cap);
@@ -255,6 +343,7 @@ static int rule_target(char *out, size_t cap)
 
 int refresh_uid_rule(void)
 {
+    apply_backup_rule();
     char up[64];
     if (rule_target(up, sizeof up) < 0) { log_msg("no network to apply"); return -1; }
     return apply_uid_rule(up);
@@ -277,6 +366,7 @@ static void on_event_inner(char *cur_act, char *cur_up, size_t cap)
     char new_act[64] = "", new_up[64] = "";
     if (get_active_interface(new_act, sizeof new_act) < 0) new_act[0] = 0;
     if (rule_target(new_up, sizeof new_up) < 0) new_up[0] = 0;   /* "" = no uid rule needed / no network */
+    if (is_workaround() && new_up[0]) snprintf(new_act, sizeof new_act, "%s", new_up);
 
     if (!strcmp(new_act, cur_act) && !strcmp(new_up, cur_up)) {
         /* netd/IpClient may have flushed addresses during a reconnect */
@@ -321,13 +411,30 @@ static unsigned long net_sig(const char *act)
     unsigned long h = 5381;
     for (const char *p = act; *p; p++) h = h * 33 + (unsigned char)*p;
     char *t = act[0] ? nl_addr_show_stable(act) : NULL;   /* no valid_lft/preferred_lft: they tick every second */
-    if (t) { for (const char *p = t; *p; p++) h = h * 33 + (unsigned char)*p; free(t); }
+    if (t) {
+        /* Cellular interfaces (rmnet_data*) emit IPv6 RAs / address flag updates every ~2 minutes. They are noise
+         * when IPv6 is off, and temporary / tentative addresses are transient even when it is on. Hash line by line
+         * and leave those inet6 lines out. */
+        bool v6 = settings_is_true("enableIPv6");
+        for (char *line = t, *next; *line; line = next) {
+            char *nl = strchr(line, '\n');
+            next = nl ? nl + 1 : line + strlen(line);
+            if (nl) *nl = 0;                                /* t is our own heap copy: terminate this line in place */
+            bool skip = !strncmp(line, "    inet6 ", 11) &&
+                        (!v6 || strstr(line, " temporary") || strstr(line, " tentative"));
+            if (skip) continue;
+            for (const char *p = line; *p; p++) h = h * 33 + (unsigned char)*p;
+            h = h * 33 + '\n';
+        }
+        free(t);
+    }
     return h;
 }
 
 static void on_event(char *cur_act, char *cur_up, size_t cap)
 {
     on_event_inner(cur_act, cur_up, cap);
+    apply_backup_rule();
     unsigned long sig = net_sig(cur_act);
     if (!g_net_sig_set) { g_net_sig = sig; g_net_sig_set = true; return; }
     if (sig == g_net_sig) return;
@@ -353,9 +460,12 @@ static void monitor_main(int stop_fd)
     char cur_act[64] = "", cur_up[64] = "";
     if (nl < 0) { log_msg("interface monitor: netlink open failed (%s)", strerror(-nl)); return; }
 
+    real_iface_refresh();
     pthread_mutex_lock(&g_lock);
+    apply_backup_rule();
     if (get_active_interface(cur_act, sizeof cur_act) < 0) cur_act[0] = 0;
     if (rule_target(cur_up, sizeof cur_up) < 0) cur_up[0] = 0;
+    if (is_workaround() && cur_up[0]) snprintf(cur_act, sizeof cur_act, "%s", cur_up);
     if (cur_act[0] || cur_up[0]) {
         log_msg("initial active interface: %s, upstream: %s", cur_act[0] ? cur_act : "none", cur_up[0] ? cur_up : "none (default network)");
         if (apply_uid_rule(cur_up) != 0) cur_up[0] = 0;
@@ -370,6 +480,7 @@ static void monitor_main(int stop_fd)
         if (pr < 0 && errno != EINTR) break;
         if (p[1].revents) break;
         if (pr == 0) {
+            real_iface_poll(false);
             pthread_mutex_lock(&g_lock);
             on_event(cur_act, cur_up, sizeof cur_act);
             pthread_mutex_unlock(&g_lock);
@@ -385,6 +496,7 @@ static void monitor_main(int stop_fd)
             drain(nl);
         }
         if (worker_wait(stop_fd, 0)) break;
+        real_iface_poll(true);
         pthread_mutex_lock(&g_lock);
         on_event(cur_act, cur_up, sizeof cur_act);
         pthread_mutex_unlock(&g_lock);

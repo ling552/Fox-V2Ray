@@ -33,6 +33,8 @@ final class RemoteRootEngine implements RemoteEngine {
             File ip = new File(geo, "geoip.dat"), site = new File(geo, "geosite.dat");
             return ip.length() > 0 && site.length() > 0 ? geo : new File(moddir, "bin");
         });
+        // this daemon is uid 0, which the tun rules capture: without this a probe goes through the running proxy
+        this.probes.runAsXrayUid = true;
     }
 
     @Override public String mode() { return "root"; }
@@ -40,6 +42,14 @@ final class RemoteRootEngine implements RemoteEngine {
     @Override public File datadir() { return datadir; }
     @Override public File rundir() { return rundir; }
     @Override public String socksLoopback() { return "127.17.1.3:808"; }
+
+    @Override
+    public Result resolve(String host) {
+        File helper = new File(moddir, "bin/xhuskydg_helper");
+        Object r = RemoteReflect.call("DnsRefresh", "resolveForTcping", new Class<?>[]{File.class, String.class}, helper, host);
+        String ips = r instanceof String ? (String) r : "";
+        return new Result(ips.isEmpty() ? 1 : 0, ips, "");
+    }
 
     @Override
     public Result tcping(String hosts, int port, int timeoutMs) {

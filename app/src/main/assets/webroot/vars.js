@@ -156,6 +156,8 @@ let advSettings = {
     queryStrategy: "UseIPv4",
     networkMode: 0,
     allowTether: true,
+    rootEngine: "tun",
+    bpfToken: "",
     // Network tab, "Share proxy via Shizuku" (non-root only). Read by the app (NonRootEnv.settings).
     shizukuShareWifi: true,
     shizukuShareUsb: false,
@@ -258,17 +260,6 @@ let advSettings = {
             "enabled": false
         },
         {
-            "remarks": "阻断udp443",
-            "locked": false,
-            "domain": "",
-            "ip": "",
-            "port": "443",
-            "protocol": "",
-            "network": "udp",
-            "outboundTag": "block",
-            "enabled": true
-        },
-        {
             "remarks": "代理Google",
             "locked": false,
             "domain": "geosite:google",
@@ -366,6 +357,19 @@ let advSettings = {
             "network": "",
             "outboundTag": "direct",
             "enabled": false
+        },
+        {
+            // After every direct bypass rule: only QUIC that would be proxied is blocked,
+            // domestic / LAN QUIC (HTTP/3) keeps working instead of waiting for a timeout.
+            "remarks": "阻断udp443",
+            "locked": false,
+            "domain": "",
+            "ip": "",
+            "port": "443",
+            "protocol": "",
+            "network": "udp",
+            "outboundTag": "block",
+            "enabled": true
         }
     ]
 };
@@ -589,5 +593,6 @@ const ABOUT_LINKS = {
     issues: `${ABOUT_REPO_URL}/issues`,
     xray: "https://github.com/XTLS/Xray-core",
     openxtun: "https://github.com/vincentng295/openxtun",
-    curl: "https://github.com/vvb2060/curl-android"
+    curl: "https://github.com/vvb2060/curl-android",
+    bpf2socks: "https://github.com/Asterisk4Magisk/bpf2socks"
 };

@@ -2,29 +2,29 @@
 // SpeedtestManager.socketConnectTime() (Socket.connect with a timeout) for the
 // "TCPing" node test and for the pre-check of the "Check HTTP" (real delay) test.
 //
-// Usage: tcping <host[,host...]> <port> [timeout_ms]
+// Usage: tcping <ip[,ip...]> <port> [timeout_ms]
 //
-// A comma-separated list (the UI passes the IPs it already resolved) is tried in order within
-// the one timeout.
+// IP literals only: this applet never resolves names (no getaddrinfo). The app resolves the
+// server domain first and passes the addresses, which are tried in order within the one timeout.
+// Anything that is not an IP literal is ignored.
 //
 // Prints a single line: the connect time in milliseconds (>= 1), or -1 when the
-// host does not resolve / the port is closed / the timeout hit.
+// port is closed / the timeout hit / no usable IP was given.
 // Exit: 0 = connected, 1 = failed (-1 printed), 2 = usage error.
 //
 // Differences from the Java original:
-//  * the name is resolved BEFORE the clock starts, so the number is the TCP
-//    handshake alone (Java's InetSocketAddress(host, port) hides the DNS time in it);
-//  * after the name is resolved, a root process switches to xray's own uid (MV_XRAY_UID in
-//    service/paths.h), the uid the tun rules always bypass, so in root mode the probe leaves
-//    through the real interface instead of being looped into the proxy and measuring the
-//    tunnel. When not root (non-root mode, where the app is already outside the VPN) the
-//    switch is skipped.
+//  * no DNS at all, so the number is the TCP handshake alone;
+//  * a root process connects as xray's own uid (MV_XRAY_UID in service/paths.h), the uid the
+//    tun rules always bypass, so in root mode the probe leaves through the real interface
+//    instead of being looped into the proxy and measuring the tunnel. When not root (non-root
+//    mode, where the app is already outside the VPN) the switch is skipped.
 
 #include <arpa/inet.h>
 #include "service/paths.h"
 #include <errno.h>
 #include <fcntl.h>
-#include <netdb.h>
+#include <grp.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -48,16 +48,44 @@ int64_t now_us() {
     return (int64_t)ts.tv_sec * 1000000LL + ts.tv_nsec / 1000;
 }
 
+struct Addr {
+    sockaddr_storage ss;
+    socklen_t len;
+};
+
+// "1.2.3.4", "2001:db8::1" or "fe80::1%wlan0" -> sockaddr. False for anything else (names).
+bool parse_ip(std::string host, uint16_t port, Addr* out) {
+    memset(out, 0, sizeof(*out));
+    auto* v4 = reinterpret_cast<sockaddr_in*>(&out->ss);
+    if (inet_pton(AF_INET, host.c_str(), &v4->sin_addr) == 1) {
+        v4->sin_family = AF_INET;
+        v4->sin_port = htons(port);
+        out->len = sizeof(*v4);
+        return true;
+    }
+    auto* v6 = reinterpret_cast<sockaddr_in6*>(&out->ss);
+    size_t pct = host.find('%');
+    if (pct != std::string::npos) {
+        v6->sin6_scope_id = if_nametoindex(host.c_str() + pct + 1);
+        host.resize(pct);
+    }
+    if (inet_pton(AF_INET6, host.c_str(), &v6->sin6_addr) != 1) return false;
+    v6->sin6_family = AF_INET6;
+    v6->sin6_port = htons(port);
+    out->len = sizeof(*v6);
+    return true;
+}
+
 // One non-blocking connect with an absolute deadline (CLOCK_MONOTONIC, microseconds).
 // Returns elapsed microseconds, or -1.
-int64_t connect_once(const addrinfo* ai, int64_t deadline_us) {
-    int fd = socket(ai->ai_family, SOCK_STREAM | SOCK_CLOEXEC, ai->ai_protocol);
+int64_t connect_once(const Addr& a, int64_t deadline_us) {
+    int fd = socket(a.ss.ss_family, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) return -1;
     int fl = fcntl(fd, F_GETFL, 0);
     if (fl < 0 || fcntl(fd, F_SETFL, fl | O_NONBLOCK) < 0) { close(fd); return -1; }
 
     int64_t start = now_us();
-    int r = connect(fd, ai->ai_addr, ai->ai_addrlen);
+    int r = connect(fd, reinterpret_cast<const sockaddr*>(&a.ss), a.len);
     if (r < 0 && errno != EINPROGRESS && errno != EINTR) { close(fd); return -1; }
     if (r < 0) {
         for (;;) {
@@ -82,7 +110,7 @@ int64_t connect_once(const addrinfo* ai, int64_t deadline_us) {
 
 int run_tcping(int argc, char* argv[]) {
     if (argc < 3) {
-        fprintf(stderr, "Usage: %s <host> <port> [timeout_ms]\n", argc > 0 ? argv[0] : "tcping");
+        fprintf(stderr, "Usage: %s <ip[,ip...]> <port> [timeout_ms]\n", argc > 0 ? argv[0] : "tcping");
         return 2;
     }
     std::string hostArg = argv[1];
@@ -96,15 +124,7 @@ int run_tcping(int argc, char* argv[]) {
         if (timeout_ms > 60000) timeout_ms = 60000;
     }
 
-    addrinfo hints;
-    memset(&hints, 0, sizeof(hints));
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_STREAM;
-    hints.ai_flags = AI_NUMERICSERV;
-    char portstr[8];
-    snprintf(portstr, sizeof(portstr), "%ld", port);
-
-    std::vector<addrinfo*> lists;
+    std::vector<Addr> addrs;
     for (size_t pos = 0; pos <= hostArg.size();) {
         size_t comma = hostArg.find(',', pos);
         if (comma == std::string::npos) comma = hostArg.size();
@@ -112,24 +132,23 @@ int run_tcping(int argc, char* argv[]) {
         pos = comma + 1;
         if (host.size() > 2 && host.front() == '[' && host.back() == ']') host = host.substr(1, host.size() - 2);
         if (host.empty()) continue;
-        addrinfo* res = nullptr;
-        if (getaddrinfo(host.c_str(), portstr, &hints, &res) == 0 && res) lists.push_back(res);
+        Addr a;
+        if (parse_ip(host, (uint16_t)port, &a)) addrs.push_back(a);
     }
 
-    // The timeout budgets the connect phase only (DNS is already done).
+    // Root mode: give up root for good before connecting; xray's uid is bypassed by the tun rules.
+    if (geteuid() == 0) {
+        const gid_t inet = 3003;   // AID_INET
+        (void)!setgroups(1, &inet);
+        (void)!setresuid(MV_XRAY_UID, MV_XRAY_UID, MV_XRAY_UID);
+    }
+
     int64_t deadline = now_us() + (int64_t)timeout_ms * 1000;
     int64_t best = -1;
-    // Names are resolved (as the caller, netd answers it); now leave the tun's reach: xray's uid is bypassed.
-    if (geteuid() == 0) (void)!setresuid(MV_XRAY_UID, MV_XRAY_UID, MV_XRAY_UID);
-    for (addrinfo* res : lists) {
-        for (const addrinfo* ai = res; ai && best < 0; ai = ai->ai_next) {
-            if (ai->ai_family != AF_INET && ai->ai_family != AF_INET6) continue;
-            if (now_us() >= deadline) break;
-            best = connect_once(ai, deadline);
-        }
+    for (const Addr& a : addrs) {
         if (best >= 0 || now_us() >= deadline) break;
+        best = connect_once(a, deadline);
     }
-    for (addrinfo* res : lists) freeaddrinfo(res);
 
     if (best < 0) {
         puts("-1");

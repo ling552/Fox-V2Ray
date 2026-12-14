@@ -1,3 +1,58 @@
+# Fox V2Ray v6.3.1 Release Notes
+
+A test build. Only the third number moves, and nothing here is pushed through the update
+channel — `update.json` still points at v6.3.0.
+
+## Reorder needs a one-second hold, and it no longer turns into a scroll
+
+The hold was two seconds and allowed the finger 6 px. On a phone both are wrong at once: a finger
+being held still drifts further than 6 px over two seconds, and the WebView hands a scroll a
+`pointercancel` the moment the finger passes its own slop (~8 px), so the timer was destroyed before
+it could fire and the list scrolled instead. Measured on the category list, that was most attempts.
+
+- **The hold is one second** (`SORT_HOLD_MS`) and the wander budget is 16 px (~4 mm): enough for the
+  tremor of a held finger, small enough that a swipe of intent leaves it inside the first frame.
+- **The hold is measured from touch events, not pointer events.** A scroll the browser claims
+  mid-gesture cancels the pointer stream even though the finger is still down; `touchmove` keeps
+  arriving, so the timer, the position and the release are all tracked there.
+- **Picking a row up now stops the scroll that had already started**, through the non-passive
+  `touchmove` guard that has to be installed before the finger goes down (one listener per list,
+  idle unless a drag is live, so no scroller leaves the compositor's fast path).
+- **The row shows the press** — a `hold-pending` fill from `touchstart` to pick-up, instead of the
+  row looking dead until the buzz at one second.
+
+## Upstream v7.1
+
+Synced from **Magic V2Ray v7.1** (`vincentng295/Magic_V2Ray`, 111 commits since the v7.0 port), with
+this fork's modifications kept wherever the two disagreed — package id `com.seleneling.proxy`, module
+id `magic_v2ray`, the bottom navigation, the Fox V2Ray naming and icons, the pre-release version
+scheme, compileSdk 35 / targetSdk 34, and the vendored-toolchain build.
+
+Brought in:
+
+- **bpf2socks root engine** (`native/jni/service/bpf.c`, `module/bin/<abi>/bpf2socks`). The source is
+  vendored at `native/bpf2socks` (Asterisk4Magisk, GPL-3.0) and cross-compiled per ABI by `build.sh`
+  with the NDK, including the tc eBPF object; `./build.sh --update-bpf` forces a rebuild. The cgroup
+  hooks, the fake-ICMP rules, the IPv6 token prefix route and their uninstall cleanup ship with it.
+  It stays off unless it is chosen as the root engine.
+- **System DNS over the helper** (`sysdns.c`, `SystemDnsMain`, `SystemDnsServer`), pinned-DNS
+  refresh, and DNS answers resolved as the Xray uid.
+- **Latency and diagnostics** through `/api` (`LatencyProbe`, `latency.c`, `tcping.cpp`): probe hosts
+  resolved through live system DNS, probes run as the Xray user, HTTP delay without the TCP
+  pre-check, and probe logs per category.
+- **Routing**: IPv6 token route managed with the BPF lifecycle, backup uid rule, ICMP echo handling
+  for bpf2socks, ULA decoy through the interface table, in-process TUN for WireGuard.
+- **Per-user app exclusions and per-user process rules** (`exclude.c`, `ipt.c`, the exclusion UI).
+- **Non-root fallbacks**: remote WebUI directory fallbacks, remote node probes, geo install over the
+  remote panel.
+- **Desktop client** (`desktop/`, Windows Go + WebView2 + NSIS) as source. It is not built by this
+  repository's release workflow.
+
+Not taken: the upstream CI build/windows/release jobs (this fork releases through
+`.github/workflows/release.yml` with its own keystore secrets); `ci.yml` keeps only the checks —
+shell parse, native host compile, Web UI syntax + i18n + injection guards, python tests, packaging
+manifest. `core/xray-core` was already vendored here, so no submodule is fetched at build time.
+
 # Fox V2Ray v6.3.0 Release Notes
 
 This is the first **formal** release under the new name. The app, the module and the repository are

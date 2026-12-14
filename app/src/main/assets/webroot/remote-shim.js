@@ -205,7 +205,7 @@
             var name = tmp.slice(dir.length + 1, -4);
             xhr('POST', '/api/geo/install', { src: unq(m[2]), name: name }, true, function (r) { finish(cb, 0, r.result || 'FAIL_DL', r.error); });
         }],
-        // `timeout N '<moddir>/bin/xhuskydg_helper' tcping 'host[,host]' PORT MS 2>/dev/null` (node TCPing, pre-check of Check HTTP)
+        // `timeout N '<moddir>/bin/xhuskydg_helper' tcping 'host[,host]' PORT MS 2>/dev/null` (node TCPing, pre-check of Get flag)
         [new RegExp("^timeout\\s+[0-9]+\\s+(" + WORD + ")\\s+tcping\\s+(" + WORD + ")\\s+([0-9]{1,5})\\s+([0-9]{1,5})(?:\\s+2>/dev/null)?\\s*$"), function (m, cb) {
             if (unq(m[1]) !== MOD + '/bin/xhuskydg_helper') return finish(cb, NOPE, '', 'not allowed');
             xhr('POST', '/api/tcping', { host: unq(m[2]), port: +m[3], timeoutMs: +m[4] }, true, function (r) {
@@ -361,12 +361,21 @@
         overrideDir: function () { return DATA.replace(/\/[^\/]*$/, '') + '/override'; },
         socksLoopback: function () { return info.socks; },
         sdk: function () { return 0; },
+        // PC: the Traffic tab reads the TUN's own counters.
+        trafficStats: info.platform !== 'pc' ? undefined : function () {
+            var r = xhr('GET', '/api/traffic/host', null, false);
+            return JSON.stringify(r && r.ok ? r : null);
+        },
         listPackages: listPackages,
         getPackagesInfo: getPackagesInfo,
         getAppSettings: function () { try { return store ? (store.getItem('mv_app_settings') || '') : ''; } catch (e) { return ''; } },
         setAppSettings: function (j) { try { if (store) store.setItem('mv_app_settings', String(j)); } catch (e) { /* ignore */ } },
         toast: function () { },
-        openUrl: function (u) { if (/^https?:\/\//i.test(u)) window.open(u, '_blank', 'noopener'); }
+        openUrl: function (u) {
+            if (!/^https?:\/\//i.test(u)) return;
+            if (info.platform === 'pc') xhr('POST', '/api/open', { url: u }, true);   // the real browser
+            else window.open(u, '_blank', 'noopener');
+        }
     };
     window.MV_REMOTE = { xhr: xhr, fileKey: fileKey, info: info };
 
@@ -424,6 +433,7 @@
     document.addEventListener('DOMContentLoaded', function () {
         var a = document.createElement('a');
         a.href = '#'; a.textContent = /^vi/i.test(navigator.language || '') ? 'Đăng xuất' : 'Log out';
+        if (info.platform === 'pc') return;                  // local token session, nothing to log out of
         a.style.cssText = 'position:fixed;right:8px;bottom:8px;z-index:99999;font:12px system-ui,sans-serif;padding:4px 8px;border-radius:8px;background:rgba(0,0,0,.55);color:#fff;text-decoration:none';
         a.addEventListener('click', function (e) {
             e.preventDefault();

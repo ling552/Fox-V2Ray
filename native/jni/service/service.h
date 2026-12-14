@@ -18,10 +18,15 @@ int  read_table_index(const char *iface);             /* -1 if absent */
 int  apply_uid_rule(const char *iface);               /* uidrange MV_XRAY_UID lookup <iface table>; ""/NULL = remove */
 int  refresh_uid_rule(void);
 int  get_routed_interface(char *out, size_t cap);
+void real_iface_refresh(void);                          /* "auto_workaround": ask Java; call WITHOUT g_lock */
 void remove_uid_rule(void);                            /* v4 + v6 (and the legacy fwmark 255 rule) */
+void remove_backup_rule(void);                         /* pref RULE_BACKUP_PRIORITY, v4 + v6 */
 void print_netinfo(void);
 void iface_monitor_start(void);
 void iface_monitor_stop(void);
+
+/* iface.c: routing table netd uses for an interface, -1 if none */
+int table_for_iface(const char *iface);
 
 /* ula.c */
 void ula_apply(const char *iface);
@@ -39,6 +44,27 @@ void apps_monitor_start(void);
 void apps_monitor_stop(void);
 long self_app_uid(int tries);          /* uid of the Fox V2Ray app, -1 if unknown */
 
+/* bpf.c - the "bpf2socks" root engine */
+#define BPF_SOCKS_PORT 809          /* xray's flow-metadata inbound on TUN_ADDR (helper.js) */
+#define BPF_PIN_DIR    "/sys/fs/bpf/magicv2ray"   /* bpf2socks' pinned objects (the tc programs for tether.c too) */
+typedef struct {
+    const char *const *ifaces; int n_ifaces;           /* outgoing interfaces left alone */
+    const char *const *skip4; int n4;
+    const char *const *skip6; int n6;
+    const char *const *hotspot; int n_hotspot;         /* hotspotInterfaces: the bridge probes tc support when non-empty */
+} bpf_policy;
+bool bpf_config_token(char out[33]);                   /* true: the active config wants bpf2socks */
+bool bpf_running_with(const char *token);
+int  bpf_start(const char *token, const bpf_policy *p);
+void bpf_stop(void);
+int  exclude_uids(uint32_t *out, int max);             /* exclude.c */
+
+/* tether.c - hotspot clients under the bpf2socks engine: tc filters, reply routes, forward guard */
+const char *const *tether_selectors(int *n);   /* interface names/prefixes ("ap+") treated as hotspot interfaces */
+void tether_guard(bool on);                    /* reject forwarded traffic except through attached hotspot interfaces */
+int  tether_start(void);                       /* after the bridge is up; 0, or -1 when its tc programs are missing */
+void tether_stop(void);                        /* detach everything; the guard stays until tether_guard(false) */
+
 /* routing.c */
 int  apply_routing_rules(void);
 void webui_rules_sync(void);          /* routing.c: move the WebUI bypass rules to the port in webui_remote.json */
@@ -54,6 +80,12 @@ void root_direct_window(bool on);   /* soft restart: let uid 0 bypass the tun bl
 /* dnsrefresh.c - re-pin localdns / gateway.local / outbound domain IPs after a network change (app_process) */
 int  dns_refresh_run(void);       /* network changed while xray runs: refresh + restart xray */
 void dns_refresh_prepare(void);   /* before xray starts: refresh only, no restart */
+
+bool run_app_main(const char *apk, const char *cls, const char *arg1, const char *arg2, int timeout_ms, char *res, size_t cap);
+
+/* sysdns.c - dynamic localdns bridge (MV_DNS_SYSTEM_FD <-> SystemDnsMain app_process) */
+void sysdns_attach(int xray_fd);
+void sysdns_detach(bool stop_app);
 
 /* latency.c */
 void latency_monitor_start(void);
