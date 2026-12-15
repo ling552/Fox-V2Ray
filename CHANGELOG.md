@@ -1,3 +1,36 @@
+# Fox V2Ray v6.3.4 Release Notes
+
+A test build. Only the third number moves, and nothing here is pushed through the update
+channel — `update.json` still points at v6.3.0.
+
+## Icons are visible again: drawn as inline SVG, not masks
+
+Every icon in the NekoBox layout came out as an empty box. The glyphs were black-path SVG
+files fetched over the network and painted through a CSS `mask`. In a desktop browser that
+works; in an Android WebView it paints nothing at all. The reason is `mask-mode`: for an
+image mask it resolves to luminance, and a black area has zero luminance, so the mask is
+fully transparent everywhere the glyph is — the shape cuts itself out of existence while
+its box still takes up space.
+
+They are now stored as raw path data (`neko/icons.js`, same Material Design glyphs, still
+nothing redrawn) and rendered as inline `<svg fill="currentColor">`. The colour comes from
+the inherited text colour as before, so palette, dark theme and accent keep working, and a
+missing glyph can no longer happen: the data ships in the same file that draws it.
+
+Verified in a real Chromium against the packaged assets: all 19 statically written glyphs
+mount as SVG paths, computed colour `rgb(25,28,25)` on an app bar of `rgb(246,250,245)`.
+
+## Settings pages drop the speed bar
+
+The pages reached from the top-left menu (Settings, Network, Routing, Hosts, Excluded
+apps, Access, Traffic settings, App settings, Xray log, About) are pages to read and edit,
+not a live connection view. The bottom bar with the speeds and the round start button is
+gone there, and the reserved body space goes with it: content starts right under the app
+bar and the last row ends at the bottom edge. The dashboard and the monitor pages keep the
+bar; the rate poll no longer starts while a settings page is showing.
+
+---
+
 # Fox V2Ray v6.3.3 Release Notes
 
 A test build. Only the third number moves, and nothing here is pushed through the update

@@ -113,18 +113,28 @@ html[data-layout="neko"] #neko-appbar {
 }
 #neko-search[hidden] { display: none; }
 
-/* Masked Material icons, fetched from the icon set and drawn in the current
-   text colour, so they follow the palette and the dark theme for free. */
+/* Material icons from neko/icons.js, inlined as SVG and filled with the current
+   text colour, so they follow the palette and the dark theme for free.
+
+   These were CSS masks over fetched .svg files. That is invisible in an Android
+   WebView: the glyph paths are black, mask-mode resolves to luminance (the
+   default for an image mask), and a black area has zero luminance — so every
+   icon painted nothing while still taking up its box. Inline SVG has no such
+   dependency: fill:currentColor is the colour, always. */
 .nk-ico {
     width: 22px;
     height: 22px;
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex: none;
-    background: currentColor;
-    /* A missing file leaves the mask empty, which draws nothing at all — a
-       button with no glyph. The box still occupies its space, so nothing moves. */
-    -webkit-mask: var(--nk-ico) center / contain no-repeat;
-    mask: var(--nk-ico) center / contain no-repeat;
+    color: inherit;
+}
+.nk-ico > svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    fill: currentColor;
 }
 
 /* ---- subscription strip ------------------------------------------------ */
@@ -446,6 +456,16 @@ html[data-layout="neko"] .pro-config-section {
     #neko-scrim,
     #neko-connbar,
     .nk-conn-btn { transition: none; }
+}
+
+/* Settings pages are reached from the menu in the top left, and they are pages
+   to read and edit, not a live connection view: the speed line and the round
+   start button are taken away there. The reserved body padding goes with them,
+   so the page starts right under the app bar and its last row ends at the
+   bottom edge instead of floating above an empty strip. */
+html[data-layout="neko"].nk-nospeed #neko-connbar { display: none; }
+html[data-layout="neko"].nk-nospeed body {
+    padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)) !important;
 }
 
 /* The add and overflow buttons act on a subscription, which only exists on the

@@ -1186,6 +1186,7 @@
     <script src="settingsio.js"></script>
     <script src="geoassets.js"></script>
     <script src="backnav.js"></script>
+    <script src="neko/icons.js"></script>
     <script src="neko.js"></script>
     <div id="toast-container" class="toast-container"></div>
 
@@ -2276,35 +2277,35 @@ extras  uri, name, exclude</pre>
          theme.js sets before the first paint. The classic layout, its header and
          its bottom navigation are untouched. -->
     <div id="neko-appbar">
-        <button type="button" class="nk-bar-btn" id="nk-menu" data-i18n-aria="tab_menu" aria-label="Menu"><span class="nk-ico" style="--nk-ico:url('neko/menu.svg')" aria-hidden="true"></span></button>
-        <button type="button" class="nk-bar-btn" id="nk-back" data-i18n-aria="nav_back" aria-label="Back" hidden><span class="nk-ico" style="--nk-ico:url('neko/arrow_back.svg')" aria-hidden="true"></span></button>
+        <button type="button" class="nk-bar-btn" id="nk-menu" data-i18n-aria="tab_menu" aria-label="Menu"><span class="nk-ico" data-ico="menu" aria-hidden="true"></span></button>
+        <button type="button" class="nk-bar-btn" id="nk-back" data-i18n-aria="nav_back" aria-label="Back" hidden><span class="nk-ico" data-ico="arrow_back" aria-hidden="true"></span></button>
         <div class="nk-bar-title" id="nk-bar-title">Fox V2Ray</div>
         <input type="search" id="neko-search" data-i18n-placeholder="nk_search_hint" placeholder="Search nodes" hidden>
-        <button type="button" class="nk-bar-btn" id="nk-search-btn" data-i18n-aria="nk_search" aria-label="Search"><span class="nk-ico" style="--nk-ico:url('neko/search.svg')" aria-hidden="true"></span></button>
-        <button type="button" class="nk-bar-btn" id="nk-add" data-i18n-aria="nk_add" aria-label="Add"><span class="nk-ico" style="--nk-ico:url('neko/add.svg')" aria-hidden="true"></span></button>
-        <button type="button" class="nk-bar-btn" id="nk-more" data-i18n-aria="tab_menu" aria-label="Subscription menu"><span class="nk-ico" style="--nk-ico:url('neko/more_vert.svg')" aria-hidden="true"></span></button>
+        <button type="button" class="nk-bar-btn" id="nk-search-btn" data-i18n-aria="nk_search" aria-label="Search"><span class="nk-ico" data-ico="search" aria-hidden="true"></span></button>
+        <button type="button" class="nk-bar-btn" id="nk-add" data-i18n-aria="nk_add" aria-label="Add"><span class="nk-ico" data-ico="add" aria-hidden="true"></span></button>
+        <button type="button" class="nk-bar-btn" id="nk-more" data-i18n-aria="tab_menu" aria-label="Subscription menu"><span class="nk-ico" data-ico="more_vert" aria-hidden="true"></span></button>
     </div>
 
     <div id="neko-scrim"></div>
     <aside id="neko-drawer" role="dialog" aria-modal="true" data-i18n-aria="nk_menu" aria-label="Menu">
         <div class="nk-dr-head">
             <span class="nk-dr-title" data-i18n="settings_hub_title">Settings</span>
-            <button type="button" class="nk-bar-btn" id="nk-drawer-close" data-i18n-aria="confirm_cancel" aria-label="Close"><span class="nk-ico" style="--nk-ico:url('neko/close.svg')" aria-hidden="true"></span></button>
+            <button type="button" class="nk-bar-btn" id="nk-drawer-close" data-i18n-aria="confirm_cancel" aria-label="Close"><span class="nk-ico" data-ico="close" aria-hidden="true"></span></button>
         </div>
         <div class="nk-dr-group" data-i18n="nk_group_monitor">Monitor</div>
-        <button type="button" class="nk-dr-item" data-go="tab-latency"><span class="nk-ico" style="--nk-ico:url('neko/speed.svg')" aria-hidden="true"></span><span data-i18n="nav_latency">Latency</span></button>
-        <button type="button" class="nk-dr-item" data-go="tab-traffic"><span class="nk-ico" style="--nk-ico:url('neko/hub.svg')" aria-hidden="true"></span><span data-i18n="nav_traffic">Traffic</span></button>
-        <button type="button" class="nk-dr-item" data-go="tab-proxyinfo"><span class="nk-ico" style="--nk-ico:url('neko/public.svg')" aria-hidden="true"></span><span data-i18n="nk_proxy_connection">Proxy connection</span></button>
+        <button type="button" class="nk-dr-item" data-go="tab-latency"><span class="nk-ico" data-ico="speed" aria-hidden="true"></span><span data-i18n="nav_latency">Latency</span></button>
+        <button type="button" class="nk-dr-item" data-go="tab-traffic"><span class="nk-ico" data-ico="hub" aria-hidden="true"></span><span data-i18n="nav_traffic">Traffic</span></button>
+        <button type="button" class="nk-dr-item" data-go="tab-proxyinfo"><span class="nk-ico" data-ico="public" aria-hidden="true"></span><span data-i18n="nk_proxy_connection">Proxy connection</span></button>
         <div class="nk-dr-group" data-i18n="settings_hub_title">Settings</div>
-        <button type="button" class="nk-dr-item" data-go="tab-network"><span class="nk-ico" style="--nk-ico:url('neko/dns.svg')" aria-hidden="true"></span><span data-i18n="tab_network">Network settings</span></button>
-        <button type="button" class="nk-dr-item" data-go="tab-routing"><span class="nk-ico" style="--nk-ico:url('neko/layers.svg')" aria-hidden="true"></span><span data-i18n="tab_routing">Routing settings</span></button>
-        <button type="button" class="nk-dr-item" data-go="tab-hosts"><span class="nk-ico" style="--nk-ico:url('neko/public.svg')" aria-hidden="true"></span><span data-i18n="tab_hosts">Custom hosts</span></button>
-        <button type="button" class="nk-dr-item" data-go="tab-exclude"><span class="nk-ico" style="--nk-ico:url('neko/apps.svg')" aria-hidden="true"></span><span data-i18n="tab_exclude">Exclude apps</span></button>
-        <button type="button" class="nk-dr-item" data-go="tab-access"><span class="nk-ico" style="--nk-ico:url('neko/apps.svg')" aria-hidden="true"></span><span data-i18n="tab_access">Access permissions</span></button>
-        <button type="button" class="nk-dr-item" data-go="tab-settings"><span class="nk-ico" style="--nk-ico:url('neko/tune.svg')" aria-hidden="true"></span><span data-i18n="tab_settings">Traffic settings</span></button>
-        <button type="button" class="nk-dr-item" data-go="tab-appsettings"><span class="nk-ico" style="--nk-ico:url('neko/settings.svg')" aria-hidden="true"></span><span data-i18n="tab_appsettings">App settings</span></button>
-        <button type="button" class="nk-dr-item" data-go="tab-log"><span class="nk-ico" style="--nk-ico:url('neko/article.svg')" aria-hidden="true"></span><span data-i18n="tab_log">Xray log</span></button>
-        <button type="button" class="nk-dr-item" data-go="tab-about"><span class="nk-ico" style="--nk-ico:url('neko/info.svg')" aria-hidden="true"></span><span data-i18n="tab_about">About</span></button>
+        <button type="button" class="nk-dr-item" data-go="tab-network"><span class="nk-ico" data-ico="dns" aria-hidden="true"></span><span data-i18n="tab_network">Network settings</span></button>
+        <button type="button" class="nk-dr-item" data-go="tab-routing"><span class="nk-ico" data-ico="layers" aria-hidden="true"></span><span data-i18n="tab_routing">Routing settings</span></button>
+        <button type="button" class="nk-dr-item" data-go="tab-hosts"><span class="nk-ico" data-ico="public" aria-hidden="true"></span><span data-i18n="tab_hosts">Custom hosts</span></button>
+        <button type="button" class="nk-dr-item" data-go="tab-exclude"><span class="nk-ico" data-ico="apps" aria-hidden="true"></span><span data-i18n="tab_exclude">Exclude apps</span></button>
+        <button type="button" class="nk-dr-item" data-go="tab-access"><span class="nk-ico" data-ico="apps" aria-hidden="true"></span><span data-i18n="tab_access">Access permissions</span></button>
+        <button type="button" class="nk-dr-item" data-go="tab-settings"><span class="nk-ico" data-ico="tune" aria-hidden="true"></span><span data-i18n="tab_settings">Traffic settings</span></button>
+        <button type="button" class="nk-dr-item" data-go="tab-appsettings"><span class="nk-ico" data-ico="settings" aria-hidden="true"></span><span data-i18n="tab_appsettings">App settings</span></button>
+        <button type="button" class="nk-dr-item" data-go="tab-log"><span class="nk-ico" data-ico="article" aria-hidden="true"></span><span data-i18n="tab_log">Xray log</span></button>
+        <button type="button" class="nk-dr-item" data-go="tab-about"><span class="nk-ico" data-ico="info" aria-hidden="true"></span><span data-i18n="tab_about">About</span></button>
     </aside>
 
     <div id="neko-connbar">
@@ -2314,7 +2315,7 @@ extras  uri, name, exclude</pre>
             <div class="nk-conn-status" id="nk-conn-status" data-i18n="nk_conn_stopped">Stopped</div>
         </div>
         <button type="button" class="nk-conn-btn" id="nk-conn-toggle"
-                data-i18n-aria="btn_start" aria-label="Start Engine"><span class="nk-ico" style="--nk-ico:url('neko/play_arrow.svg')" aria-hidden="true"></span></button>
+                data-i18n-aria="btn_start" aria-label="Start Engine"><span class="nk-ico" data-ico="play_arrow" aria-hidden="true"></span></button>
     </div>
 
     <!-- Subscription overflow menu. Reuses the popup layer and its styling from

@@ -31,7 +31,6 @@
     var DIRECT = '\u0002direct';          // tab id of the built-in no-proxy node
     var DIRECT_KEY = '\u0002direct';      // card key of it
     var TAB_STORE = 'mv_nk_tab';          // which subscription was last open
-    var ICO = function (n) { return 'neko/' + n + '.svg'; };
 
     var S = {
         tabSig: '',        // rebuild the strip only when the subscription list changes
@@ -55,11 +54,13 @@
         return e;
     }
 
-    // Material icon from the icon set on disk, drawn as a mask so it takes the
-    // current colour and therefore follows the palette and the dark theme.
+    // An icon from neko/icons.js as inline SVG. It used to be a CSS mask over a
+    // fetched .svg file, which draws nothing in an Android WebView: those paths
+    // are black, the mask resolves to luminance, and black has none — every
+    // button came out blank. Inline SVG inherits the text colour instead.
     function icon(name) {
         var s = mk('span', 'nk-ico');
-        s.style.setProperty('--nk-ico', 'url("' + ICO(name) + '")');
+        s.appendChild(window.NKIcons.svg(name));
         s.setAttribute('aria-hidden', 'true');
         return s;
     }
@@ -415,7 +416,9 @@
                 ? (name ? t('nk_conn_running') + ' \u00b7 ' + name : t('nk_conn_running'))
                 : t('nk_conn_stopped');
         }
-        if (up && !S.rateTimer && !document.hidden) startRates();
+        var hiddenChrome = document.documentElement.classList.contains('nk-nospeed');
+        if (up && !hiddenChrome && !S.rateTimer && !document.hidden) startRates();
+        if (hiddenChrome && S.rateTimer) { stopRates(); paintRates(null); }
         if (!up && S.rateTimer) { stopRates(); paintRates(null); }
     }
 
@@ -554,14 +557,28 @@
     }
 
     // ---------------------------------------------------------------- wiring
+    // Settings pages carry no live connection chrome: they are entered from the
+    // menu in the top left and are for reading and editing. Everything else —
+    // the dashboard and the monitor pages — keeps the speed line and the round
+    // start button at the bottom.
+    function isSettingsPage(id) {
+        return typeof SETTINGS_SUBTABS !== 'undefined' && SETTINGS_SUBTABS.has(id);
+    }
+
+    function paintChrome() {
+        var root = document.documentElement;
+        var id = currentTabId();
+        root.classList.toggle('nk-dash', id === 'tab-dashboard');
+        root.classList.toggle('nk-nospeed', isSettingsPage(id));
+    }
+
     function onTabChange() {
         if (!isNeko()) return;
         closeDrawer();
         paintBar();
         paintDrawerActive();
-        var dash = (currentTabId() === 'tab-dashboard');
-        document.documentElement.classList.toggle('nk-dash', dash);
-        if (dash) { buildTabs(); buildList(); }
+        paintChrome();
+        if (currentTabId() === 'tab-dashboard') { buildTabs(); buildList(); }
         paintConn();
     }
 
@@ -700,8 +717,9 @@
         });
 
         // --- first paint -------------------------------------------------
+        if (window.NKIcons) window.NKIcons.mount(document);
         if (isNeko()) {
-            root.classList.toggle('nk-dash', currentTabId() === 'tab-dashboard');
+            paintChrome();
             paintBar();
             buildTabs(true);
             buildList(true);
@@ -739,7 +757,7 @@
             var neko = (name === 'neko');
             document.documentElement.setAttribute('data-layout', neko ? 'neko' : 'classic');
             if (neko) {
-                document.documentElement.classList.toggle('nk-dash', currentTabId() === 'tab-dashboard');
+                paintChrome();
                 paintBar();
                 buildTabs(true);
                 buildList(true);
