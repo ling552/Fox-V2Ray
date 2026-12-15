@@ -1,3 +1,77 @@
+# Fox V2Ray v6.3.3 Release Notes
+
+A test build. Only the third number moves, and nothing here is pushed through the update
+channel — `update.json` still points at v6.3.0.
+
+## A second interface: the NekoBox layout
+
+App settings → Appearance → **Interface layout** now offers two complete layouts. The classic
+one is unchanged and stays the default. Nothing is reimplemented: both read and write the same
+profile data, the same engine controls and the same settings, so a node picked in one is picked
+in the other.
+
+| What the reference does | How this build does it |
+| --- | --- |
+| Subscriptions across the top for switching | A fixed strip of tabs under the app bar, one per category, plus the built-in Direct Routing entry |
+| One card per node | Name, protocol, country flag, latency on the right, and edit / share / delete as the three actions |
+| Engine on a bar at the bottom, one button for start and stop | A fixed connection bar: live up/down rates, the state and the node name, and a round button that starts the engine and stops it again on the second tap. Tapping the text opens the proxy-connection page |
+| Menus in the top right | Search, add, and an overflow menu that acts on the open subscription. Everything else is in a drawer behind the left-hand button |
+
+Icons are the Material Design set fetched from `cdn.jsdelivr.net/npm/@material-design-icons` and
+committed under `assets/webroot/neko/` — nothing redrawn. They are drawn as CSS masks in
+`currentColor`, so they follow the palette and the dark theme with no second copy per colour.
+
+## Why it does not stutter or jump
+
+This is the part that took the work, because the classic layout's smoothness comes from a
+scroll-driven header and that mechanism does not belong on this screen.
+
+- **Nothing listens to scroll.** The app bar, the subscription strip and the connection bar are
+  `position: fixed`; the compositor holds all three. There is no per-frame main-thread work, so
+  there is nothing that can lag behind the finger.
+- **The header-collapse loop is switched off in this layout.** It measured and animated a header
+  that is not on screen — once per scroll frame, on a list that can hold hundreds of rows.
+- **No height is derived from content.** The bars are fixed pixel heights, the card row has a
+  fixed `min-height`, and the rate line uses tabular figures. A latency result landing or the
+  engine starting cannot move anything.
+- **The list is rebuilt only when the nodes change.** A card carries a signature of its data; a
+  probe result, a selection or the search box writes into one existing span or toggles one class
+  and never rebuilds the rows. Re-rendering hundreds of cards from a probe callback is exactly
+  what makes a list feel heavy.
+- **One reflow per rebuild.** The cards are built into a `DocumentFragment` and land through a
+  single `replaceChildren()`.
+- **The classic list is not built at all while this layout is on.** Its section is `display:none`,
+  so `renderProfiles()` would spend a full row set — flags, kebab menus, long-press sorters — on
+  something invisible. It hands over to the cards instead, and builds the classic list again on
+  the way back.
+- **Search is debounced** at 120 ms and only toggles `hidden` on the cards already in the DOM.
+- **Background is quiet.** The rate reader is one shell round trip every two seconds and only
+  while this layout is on screen with the engine up; it stands down on the Traffic page, which
+  polls the same counters, and stops entirely when the app is hidden.
+
+## Other pages in this layout
+
+Asked for during the build, and done: the engine controls moved to the bottom bar on **every**
+page, and the pages' own content starts at the very top under the app bar. The dashboard carries
+the subscription strip as a second fixed bar (100 px of top padding); every other page has only
+the app bar (56 px), so their content really does begin at the top edge.
+
+## Switching layouts
+
+The choice is stored with the other appearance settings (`MVTheme`, so it survives a restart) and
+applied by `theme.js` **before the first paint** — the first frame is already in the chosen
+layout, there is no flash of the other one and no reload. Changing it in App settings takes
+effect at once, in place.
+
+## Notes
+
+- `com.seleneling.proxy`, the module id `magic_v2ray` and `/data/adb/magic_v2ray` are unchanged.
+- `update.json` is untouched, so this build does not reach anyone through the update channel.
+- Cards keep the built-in confirmation before a node is connected and before one is deleted; the
+  same two prompts the classic list uses.
+
+---
+
 # Fox V2Ray v6.3.2 Release Notes
 
 A test build. Only the third number moves, and nothing here is pushed through the update

@@ -1354,6 +1354,7 @@ function updateStatusDisplay() {
         renderExtBanner();
         if (errno !== 0) extReconcile();       // a session whose engine is gone is dropped
         badge.className = `status-badge ${errno === 0 ? 'active' : 'inactive'}`;
+        if (window.NekoLayout) window.NekoLayout.onStatus();
         // Tell the APK host, which shows the "proxy active" notification with the node name.
         try {
             if (window.ksu && typeof window.ksu.syncStatus === 'function') {
@@ -2371,6 +2372,14 @@ function _mkCategoryLoadingRow() {
 
 function renderProfiles() {
     _migrateLegacyPolicyGroups();
+    // In the NekoBox layout the classic list is not on screen: #profiles-section
+    // is display:none, while the cards in #neko-list are the visible list. Building
+    // the hidden one would cost a full row set (flags, kebab menus, long-press
+    // sorters) on every change for nothing, so only the cards are refreshed.
+    if (document.documentElement.getAttribute('data-layout') === 'neko') {
+        if (window.NekoLayout) window.NekoLayout.sync();
+        return;
+    }
     const container = document.getElementById('profiles-container');
     container.innerHTML = "";
     container.appendChild(_mkDirectNodeItem());
@@ -2610,6 +2619,11 @@ function renderProfiles() {
         });
         container.appendChild(group);
     }
+
+    // Keep the NekoBox card list in step with the same data. It rebuilds only
+    // when the nodes themselves changed, so expanding a category here costs the
+    // other layout nothing.
+    if (window.NekoLayout) window.NekoLayout.sync();
 }
 
 function toggleCategoryExpand(event, category) {
@@ -4941,6 +4955,11 @@ function _switchTabNow(tabId, evt) {
     if (typeof window.mvHeaderResync === 'function') {
         requestAnimationFrame(window.mvHeaderResync);
     }
+
+    // NekoBox layout: repaint its bar and, on the dashboard, refresh the
+    // subscription strip and the cards. Cheap — both are signature-checked and
+    // return immediately when nothing changed.
+    if (window.NekoLayout) window.NekoLayout.onTabChange();
 }
 
 // ===== About tab =====
@@ -7220,6 +7239,9 @@ function _setPingResult(category, nodeId, text, color, title) {
     _probeResults.set(_pingKey(category, nodeId), r);
     const span = document.getElementById(`ping-${category}-${nodeId}`);
     if (span) { span.innerText = r.text; span.style.color = r.color; span.title = r.title; }
+    // The NekoBox cards keep their result in a span of their own; writing it
+    // here means a probe never has to re-render the card list.
+    if (window.NekoLayout) window.NekoLayout.setPing(category, nodeId, r);
 }
 
 function _restorePingResult(span, category, nodeId) {
@@ -7638,6 +7660,7 @@ async function _runFlagLookup(category, node) {
         else { delete live.loc; live.locFail = Date.now(); }
         saveProfiles();
         _refreshFlagImg(category, live);
+        if (window.NekoLayout) window.NekoLayout.refreshFlag(category, live);
     } finally {
         _flagRunning.delete(key);
     }
@@ -10444,6 +10467,11 @@ window.checkDeepLink = checkDeepLink;
         // A reset in the middle of a page swap produces a scroll event nobody asked
         // for; following it would drag the header along with the outgoing page.
         if (raf || _swapBusy) return;
+        // The NekoBox layout has no collapsing header: its bar is fixed and the
+        // compositor holds it. Scheduling a frame here would spend the main
+        // thread on a bar that is not on screen, once per scroll frame, on a list
+        // that can hold hundreds of rows.
+        if (document.documentElement.getAttribute('data-layout') === 'neko') return;
         raf = requestAnimationFrame(step);
     }
 

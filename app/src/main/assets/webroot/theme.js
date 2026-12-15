@@ -8,7 +8,7 @@
     'use strict';
 
     var DEFAULT_SEED = '#006E1C';                 // Material baseline green
-    var DEFAULTS = { theme: 'system', color: 'system', seed: DEFAULT_SEED, bg: false, bgTheme: false, bgSeed: '', bgDim: 35, dpi: 100 };
+    var DEFAULTS = { theme: 'system', color: 'system', seed: DEFAULT_SEED, bg: false, bgTheme: false, bgSeed: '', bgDim: 35, dpi: 100, layout: 'classic' };
     var BG_KEY = 'mv_bg_image';                   // wallpaper data URL (downscaled JPEG), per-device
     var MIN_SDK_SYSTEM_COLOR = 31;                // Monet / dynamic colour exists from Android 12 (API 31); Default and a custom colour work everywhere
 
@@ -150,6 +150,7 @@
             bgTheme: o.bgTheme === true,
             bgSeed: /^#[0-9a-fA-F]{6}$/.test(o.bgSeed || '') ? o.bgSeed.toUpperCase() : '',
             dpi: Math.max(60, Math.min(200, Number(o.dpi) >= 60 ? Math.round(Number(o.dpi)) : DEFAULTS.dpi)),
+            layout: (o.layout === 'neko' ? 'neko' : 'classic'),
             bgDim: Math.max(0, Math.min(80, Number(o.bgDim) >= 0 ? Math.round(Number(o.bgDim)) : DEFAULTS.bgDim))
         };
     }
@@ -216,6 +217,14 @@
         }
         root.classList.toggle('has-bg', bgOn);
         root.setAttribute('data-theme', r.dark ? 'dark' : 'light');
+        // Read by style.css / neko/layout.css. Set here so the first paint is
+        // already in the right layout; neko.js only fills it in afterwards.
+        root.setAttribute('data-layout', prefs.layout === 'neko' ? 'neko' : 'classic');
+        // The app always opens on the dashboard, and the subscription strip and
+        // the cards are only shown there. Marking it here means the first paint
+        // already has them, instead of an empty page until neko.js runs.
+        if (prefs.layout === 'neko') root.classList.add('nk-dash');
+        else root.classList.remove('nk-dash');
         root.style.colorScheme = r.dark ? 'dark' : 'light';
         try { if (hostHas('setChrome')) host.setChrome(r.scheme['--md-surface'], !r.dark); } catch (e) { /* ignore */ }
         return r;

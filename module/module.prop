@@ -1,8 +1,8 @@
 id=magic_v2ray
 artifact=fox_v2ray
 name=Fox V2Ray
-version=v6.3.2
-versionCode=243
+version=v6.3.3
+versionCode=244
 author=ling552
 description=Fox V2Ray - a system-level transparent proxy routing engine using Xray-core
 updateJson=https://raw.githubusercontent.com/ling552/Fox-V2Ray/main/update.json

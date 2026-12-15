@@ -76,6 +76,20 @@
             try { window.ksu.applyUiScale(); } catch (e) { /* host without applyUiScale */ }
         });
     }
+    // ---- interface layout (classic / NekoBox). Applied here rather than on a
+    // reload: switching sets data-layout on <html> and NekoLayout fills the
+    // chrome in, so no page is rebuilt and the scroll position does not change.
+    var layoutSel = $('app-layout');
+    if (layoutSel) {
+        layoutSel.value = T.get().layout === 'neko' ? 'neko' : 'classic';
+        layoutSel.addEventListener('change', function () {
+            var v = layoutSel.value === 'neko' ? 'neko' : 'classic';
+            T.set({ layout: v });
+            if (window.NekoLayout && typeof window.NekoLayout.applyLayout === 'function') {
+                window.NekoLayout.applyLayout(v);
+            }
+        });
+    }
     themeSel.addEventListener('change', function () { T.set({ theme: themeSel.value }); });
     colorSel.addEventListener('change', function () {
         if (colorSel.value === 'custom') openPicker();

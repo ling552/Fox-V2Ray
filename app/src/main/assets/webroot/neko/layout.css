@@ -1,0 +1,489 @@
+/* ---------------------------------------------------------------- NekoBox layout
+   Everything here is scoped under [data-layout="neko"]; the classic layout is
+   untouched and stays the default.
+
+   No rule in this file reads a scroll position and nothing here writes one while
+   a page is visible. The app bar, the subscription strip and the connection bar
+   are position:fixed: all three are held in place by the compositor rather than
+   by a scroll handler, which is what keeps the page from shifting under the
+   finger when a list grows or a row changes height. Every height is a fixed
+   number, never content-derived, so a longer status line cannot move anything. */
+
+/* ---- what the neko layout replaces ------------------------------------- */
+html[data-layout="neko"] header,
+html[data-layout="neko"] .bottom-nav,
+html[data-layout="neko"] .dash-head,
+html[data-layout="neko"] #profiles-section {
+    display: none !important;
+}
+
+/* Room for the fixed bars. Both paddings are constants: they do not depend on
+   any status text, so starting or stopping the engine never reflows the body. */
+html[data-layout="neko"] body {
+    padding-top: calc(56px + env(safe-area-inset-top, 0px)) !important;
+    padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px)) !important;
+}
+/* The dashboard carries the subscription strip as a second fixed bar. The
+   switch happens inside the same page swap that already resets the scroll
+   position, so this padding change is never seen as a shift. */
+html[data-layout="neko"].nk-dash body {
+    padding-top: calc(100px + env(safe-area-inset-top, 0px)) !important;
+}
+html[data-layout="neko"] .container {
+    max-width: 100%;
+    padding: 0 0 8px;
+}
+
+/* ---- default-hidden chrome (only exists in neko) ----------------------- */
+#neko-appbar,
+#neko-tabs,
+#neko-list,
+#neko-connbar,
+#neko-scrim,
+#neko-drawer {
+    display: none;
+}
+
+/* ---- app bar ----------------------------------------------------------- */
+html[data-layout="neko"] #neko-appbar {
+    display: flex;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 900;
+    align-items: center;
+    gap: 2px;
+    height: calc(56px + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) 6px 0;
+    /* A solid bar, deliberately not a blurred one: a backdrop-filter over a
+       scrolling list is the single most expensive thing this screen could do. */
+    background: var(--md-surface, #fff);
+    border-bottom: 1px solid var(--md-outline-variant, rgba(0, 0, 0, .12));
+    box-sizing: border-box;
+}
+.nk-bar-btn {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--md-on-surface, #111);
+    padding: 0;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+.nk-bar-btn:active { background: var(--md-surface-2, rgba(0, 0, 0, .06)); }
+.nk-bar-btn[hidden] { display: none; }
+
+/* The title slot is the search field when searching. Same height either way, so
+   opening the search box cannot move the page below it. */
+.nk-bar-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    padding: 0 4px;
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: .1px;
+    color: var(--md-on-surface, #111);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#neko-search {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 40px;
+    margin: 0 2px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 20px;
+    background: var(--md-surface-2, rgba(0, 0, 0, .06));
+    color: var(--md-on-surface, #111);
+    font-size: 16px;
+    font-family: inherit;
+    outline: none;
+}
+#neko-search[hidden] { display: none; }
+
+/* Masked Material icons, fetched from the icon set and drawn in the current
+   text colour, so they follow the palette and the dark theme for free. */
+.nk-ico {
+    width: 22px;
+    height: 22px;
+    display: inline-block;
+    flex: none;
+    background: currentColor;
+    /* A missing file leaves the mask empty, which draws nothing at all — a
+       button with no glyph. The box still occupies its space, so nothing moves. */
+    -webkit-mask: var(--nk-ico) center / contain no-repeat;
+    mask: var(--nk-ico) center / contain no-repeat;
+}
+
+/* ---- subscription strip ------------------------------------------------ */
+html[data-layout="neko"].nk-dash #neko-tabs {
+    display: flex;
+    /* Fixed, not sticky: an ancestor with overflow-x:hidden on html/body turns
+       the page into the sticky element's scroll container on some engines, and
+       a sticky strip then slides with the content it is supposed to sit above.
+       Fixed is held by the compositor and cannot move with the page at all. */
+    position: fixed;
+    top: calc(56px + env(safe-area-inset-top, 0px));
+    left: 0;
+    right: 0;
+    z-index: 890;
+    overflow-x: auto;
+    overflow-y: hidden;
+    background: var(--md-surface, #fff);
+    border-bottom: 1px solid var(--md-outline-variant, rgba(0, 0, 0, .12));
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+}
+#neko-tabs::-webkit-scrollbar { display: none; }
+.nk-tab {
+    flex: none;
+    position: relative;
+    height: 44px;
+    padding: 0 14px;
+    border: 0;
+    background: transparent;
+    color: var(--md-on-surface-variant, #555);
+    font-size: 15px;
+    font-family: inherit;
+    letter-spacing: .2px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    white-space: nowrap;
+}
+.nk-tab.active {
+    color: var(--md-primary, #006e1c);
+    font-weight: 600;
+}
+.nk-tab.active::after {
+    content: '';
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 0;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--md-primary, #006e1c);
+}
+
+/* ---- node cards -------------------------------------------------------- */
+html[data-layout="neko"].nk-dash #neko-list {
+    display: block;
+    padding: 6px 8px 0;
+}
+.nk-card {
+    display: block;
+    margin: 0 0 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--md-outline-variant, rgba(0, 0, 0, .12));
+    border-radius: 10px;
+    background: var(--md-surface-1, #fff);
+    /* Only the colours animate: a transition on padding or height would make a
+       selection reflow the list under the finger. */
+    transition: background-color .12s linear, border-color .12s linear;
+}
+.nk-card.selected {
+    border-color: var(--md-primary, #006e1c);
+    background: color-mix(in srgb, var(--md-primary, #006e1c) 10%, var(--md-surface-1, #fff));
+}
+.nk-card[hidden] { display: none; }
+
+.nk-card-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+}
+.nk-card-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    cursor: pointer;
+}
+.nk-name {
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.25;
+    color: var(--md-on-surface, #111);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.nk-sub {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+}
+.nk-proto {
+    font-size: 13px;
+    color: var(--md-primary, #006e1c);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+.nk-ms {
+    margin-left: auto;
+    flex: none;
+    font-size: 13px;
+    color: var(--md-on-surface-variant, #555);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.nk-flag {
+    flex: none;
+    width: 20px;
+    height: 15px;
+    border-radius: 2px;
+    object-fit: cover;
+}
+
+.nk-card-actions {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+.nk-act {
+    width: 40px;
+    height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--md-on-surface-variant, #555);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+.nk-act:active { background: var(--md-surface-2, rgba(0, 0, 0, .08)); }
+.nk-act.nk-del:active { color: var(--md-error, #b3261e); }
+
+.nk-empty {
+    padding: 40px 16px;
+    text-align: center;
+    font-size: 14px;
+    color: var(--md-on-surface-variant, #555);
+}
+
+/* ---- connection bar ---------------------------------------------------- */
+html[data-layout="neko"] #neko-connbar {
+    display: flex;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 900;
+    align-items: center;
+    min-height: 66px;
+    padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px));
+    box-sizing: border-box;
+    background: var(--md-surface-1, #fff);
+    border-top: 1px solid var(--md-outline-variant, rgba(0, 0, 0, .12));
+    color: var(--md-on-surface, #111);
+    /* Colour only. The bar never changes height, so nothing above it moves. */
+    transition: background-color .15s linear, color .15s linear;
+}
+html[data-layout="neko"] #neko-connbar.up {
+    background: var(--md-primary, #006e1c);
+    border-top-color: transparent;
+    color: var(--md-on-primary, #fff);
+}
+.nk-conn-info {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding-right: 72px;   /* the round button sits centred on top of the bar */
+    cursor: pointer;
+}
+.nk-rate {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    opacity: .85;
+}
+.nk-rate span.nk-tri { font-size: 10px; line-height: 1; }
+.nk-conn-status {
+    font-size: 13.5px;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.nk-conn-btn {
+    position: absolute;
+    left: 50%;
+    top: -20px;
+    transform: translateX(-50%);
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    border: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--md-primary, #006e1c);
+    color: var(--md-on-primary, #fff);
+    box-shadow: 0 3px 10px rgba(0, 0, 0, .24);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color .15s linear, color .15s linear;
+}
+html[data-layout="neko"] #neko-connbar.up .nk-conn-btn {
+    background: var(--md-on-primary, #fff);
+    color: var(--md-primary, #006e1c);
+}
+.nk-conn-btn .nk-ico { width: 26px; height: 26px; }
+.nk-conn-btn:active { transform: translateX(-50%) scale(.96); }
+
+/* ---- navigation drawer ------------------------------------------------- */
+html[data-layout="neko"] #neko-scrim.show,
+html[data-layout="neko"] #neko-drawer.show { display: block; }
+#neko-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 940;
+    background: rgba(0, 0, 0, .42);
+    opacity: 0;
+    /* A touch that lands on the scrim must not scroll the page behind it: the
+       page would slide while a menu is open and be at a different offset when
+       the menu closes. The drawer keeps its own scroll context. */
+    touch-action: none;
+    overscroll-behavior: contain;
+    transition: opacity .16s linear;
+}
+#neko-scrim.show { opacity: 1; }
+#neko-drawer {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 950;
+    width: min(78vw, 300px);
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 0 calc(14px + env(safe-area-inset-bottom, 0px));
+    background: var(--md-surface-1, #fff);
+    border-right: 1px solid var(--md-outline-variant, rgba(0, 0, 0, .12));
+    box-shadow: 4px 0 18px rgba(0, 0, 0, .18);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    transform: translateX(-100%);
+    transition: transform .18s cubic-bezier(.2, 0, 0, 1);
+}
+#neko-drawer.show { transform: translateX(0); }
+.nk-dr-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 8px 10px 16px;
+}
+.nk-dr-title {
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--md-on-surface, #111);
+}
+.nk-dr-group {
+    padding: 10px 16px 4px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .4px;
+    text-transform: uppercase;
+    color: var(--md-on-surface-variant, #555);
+    opacity: .8;
+}
+.nk-dr-item {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    min-height: 46px;
+    padding: 0 16px;
+    border: 0;
+    background: transparent;
+    color: var(--md-on-surface, #111);
+    font-size: 15px;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+.nk-dr-item:active { background: var(--md-surface-2, rgba(0, 0, 0, .06)); }
+.nk-dr-item.active { color: var(--md-primary, #006e1c); font-weight: 600; }
+.nk-dr-item .nk-ico { width: 20px; height: 20px; opacity: .85; }
+
+/* Banners and the import card keep working; they only need side margins now
+   that the container has no padding. */
+html[data-layout="neko"] .ext-banner,
+html[data-layout="neko"] .import-section,
+html[data-layout="neko"] .pro-config-section {
+    margin: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .nk-card,
+    #neko-drawer,
+    #neko-scrim,
+    #neko-connbar,
+    .nk-conn-btn { transition: none; }
+}
+
+/* The add and overflow buttons act on a subscription, which only exists on the
+   dashboard. Hiding them elsewhere keeps a tap from doing something surprising.
+   They are hidden, not removed, so the bar's height and the title's width do not
+   change between pages. */
+html[data-layout="neko"]:not(.nk-dash) #nk-add,
+html[data-layout="neko"]:not(.nk-dash) #nk-more {
+    display: none;
+}
+/* Sub-pages were laid out inside .container's 18px padding; in neko the
+   container has none, so the panels carry it themselves. */
+html[data-layout="neko"] .settings-form-panel,
+html[data-layout="neko"] .settings-hub,
+html[data-layout="neko"] .routing-panel,
+html[data-layout="neko"] .hosts-panel,
+html[data-layout="neko"] .log-panel,
+html[data-layout="neko"] .latency-panel,
+html[data-layout="neko"] .pinfo-panel,
+html[data-layout="neko"] .about-panel {
+    padding-left: 16px;
+    padding-right: 16px;
+}
+
+/* The two menus are .dash-more-menu, which is position:absolute at top:100%.
+   At rest that would put a box below the page and give the document a phantom
+   scroll range — the kind of overflow that lets a page drift after it has been
+   opened. They are only in the layout while open; showPopupMenu moves them to
+   the popup layer, where they are fixed. */
+#nk-more-menu:not(.show),
+#nk-add-menu:not(.show) {
+    display: none;
+}
+
+/* A menu entry is a .dash-menu-item, which is display:block; the hidden
+   attribute would lose to it, so the entries that do not apply to the current
+   subscription would stay on screen. */
+#nk-more-menu .dash-menu-item[hidden],
+#nk-add-menu .dash-menu-item[hidden] { display: none; }
+
+.nk-bar-title[hidden] { display: none; }
