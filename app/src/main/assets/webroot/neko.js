@@ -284,42 +284,50 @@
 
         var sub = mk('div', 'nk-sub');
         sub.appendChild(mk('span', 'nk-proto', protoLabel(node)));
-        var ms = mk('span', 'nk-ms');
-        sub.appendChild(ms);
         text.appendChild(sub);
         row.appendChild(text);
 
-        row.appendChild(cardActions(cat, node));
+        // Latency sits to the left of the overflow button, the place the inline
+        // action trio used to hold; the trio itself collapsed into that button.
+        var ms = mk('span', 'nk-ms');
+        var side = mk('div', 'nk-card-side');
+        side.appendChild(ms);
+        side.appendChild(cardActions(cat, node));
+        row.appendChild(side);
         card.appendChild(row);
         S.cards[key] = { card: card, ms: ms };
         restorePing(ms, cat, node.id);
         return card;
     }
 
-    // Edit / share / delete, the three from the reference. Delete stays inside
-    // the app's own confirmation, so nothing happens on a stray tap.
+    // Edit / share / delete collapsed into one overflow button anchored to the
+    // row's right edge; the menu itself is the static #nk-node-menu, retargeted
+    // per open. Delete stays inside the app's own confirmation, so nothing
+    // happens on a stray tap.
     function cardActions(cat, node) {
-        var box = mk('div', 'nk-card-actions');
-        var group = typeof _isGroupNode === 'function' && _isGroupNode(node);
-        var chain = node.protocol === 'chain';
+        var btn = iconButton('more_vert', 'nk-act nk-kebab', t('nk_more'), function (ev) {
+            // The document-level closer shuts every menu on any click; without
+            // stopping propagation the menu would close in the same tick.
+            ev.stopPropagation();
+            openNodeMenu(cat, node, btn);
+        });
+        return btn;
+    }
 
-        box.appendChild(iconButton('edit', 'nk-act', t('menu_edit'), function () {
-            var ev = { stopPropagation: function () {} };
-            if (group) { closeAllMenus(); openPolicyGroupModal(node.id); return; }
-            if (chain) return openProxyChainEditModal(ev, cat, node.id);
-            return openEditNodeModal(ev, cat, node.id);
-        }));
+    function openNodeMenu(cat, node, anchor) {
+        var menu = d('nk-node-menu');
+        if (!menu || !anchor) return;
+        closeAllMenus();
+        menu._cat = cat;
+        menu._node = node;
+        var share = d('nk-nm-share');
+        if (share) share.hidden = !!(typeof _isGroupNode === 'function' && _isGroupNode(node));
+        showPopupMenu(menu, anchor);
+    }
 
-        if (!group) {
-            box.appendChild(iconButton('share', 'nk-act', t('menu_copy_payload'), function () {
-                copyNodePayloadUrl({ stopPropagation: function () {} }, cat, node.id);
-            }));
-        }
-
-        box.appendChild(iconButton('delete', 'nk-act nk-del', t('menu_delete'), function () {
-            deleteNode({ stopPropagation: function () {} }, cat, node.id);
-        }));
-        return box;
+    function nodeMenuTarget() {
+        var menu = d('nk-node-menu');
+        return menu ? { cat: menu._cat, node: menu._node } : null;
     }
 
     function restorePing(el, cat, id) {
@@ -644,6 +652,32 @@
                 });
             })(rows[i]);
         }
+        // --- per-node overflow menu ---------------------------------------
+        var nodeMenu = d('nk-node-menu');
+        if (nodeMenu) {
+            var act = function (fn) {
+                return function () {
+                    var tgt = nodeMenuTarget();
+                    closeAllMenus();
+                    if (!tgt || !tgt.node) return;
+                    var ev = { stopPropagation: function () {} };
+                    fn(ev, tgt.cat, tgt.node);
+                };
+            };
+            var nmEdit = d('nk-nm-edit'), nmShare = d('nk-nm-share'), nmDel = d('nk-nm-delete');
+            if (nmEdit) nmEdit.addEventListener('click', act(function (ev, cat, node) {
+                if (typeof _isGroupNode === 'function' && _isGroupNode(node)) return openPolicyGroupModal(node.id);
+                if (node.protocol === 'chain') return openProxyChainEditModal(ev, cat, node.id);
+                return openEditNodeModal(ev, cat, node.id);
+            }));
+            if (nmShare) nmShare.addEventListener('click', act(function (ev, cat, node) {
+                copyNodePayloadUrl(ev, cat, node.id);
+            }));
+            if (nmDel) nmDel.addEventListener('click', act(function (ev, cat, node) {
+                deleteNode(ev, cat, node.id);
+            }));
+        }
+
         var drClose = d('nk-drawer-close');
         if (drClose) drClose.addEventListener('click', closeDrawer);
         var scrim = d('neko-scrim');

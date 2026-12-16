@@ -1,3 +1,68 @@
+# Fox V2Ray v6.3.5 Release Notes
+
+A test build. Only the third number moves, and nothing here is pushed through the update
+channel — `update.json` still points at v6.3.0.
+
+## The drawer frosts the page behind it
+
+Opening the left menu left the page fully readable through the scrim, so the menu and the
+page competed for attention. The scrim now blurs what stays visible behind it
+(`blur(16px) saturate(1.2)` over a slightly lighter dim), and engines without
+backdrop-filter fall back to a heavier dim instead. The drawer itself is unchanged: solid
+surface, above the bar.
+
+## The docked engine buttons can no longer end up off-screen
+
+Away from the home page the start/stop pair docks onto the status line, positioned from
+`--wcol`, a width measured once per layout. When that measurement went stale (late fonts,
+a language switch, a text-zoom change) the pair kept the old number and could hang past
+the edge of the screen. A live guard now reads the docked pair back after every settle
+(page swap, re-measure, resize) and repairs what it finds: overflow past the right edge
+pulls the pair inward, and an oversized width — the pair is right-anchored, so it walks
+off the LEFT of the screen — is shrunk until both edges are inside and the status text is
+clear. Verified at a 360 px viewport with a deliberately stale 600 px measurement: the
+pair came back inside on the first guard pass.
+
+## Node rows: one overflow button instead of three
+
+The edit / share / delete trio on every node card is now a single ⋮ button at the row's
+right edge; latency keeps its place immediately to the left of it. The three actions live
+in a small menu anchored to the button (groups get no share; group and chain nodes open
+their own editors). The button stops propagation, because the document-level menu closer
+would otherwise close the menu in the same tick it opens.
+
+## Menus are as wide as their longest label
+
+`.dash-more-menu` was a fixed 280–300 px for every language. It is now `max-content`
+(clamped to the viewport), so the subscription menu reads as a compact column instead of a
+half-empty panel, and the per-node menu matches it. The destructive item is red at rest in
+both menus, not only on hover.
+
+## The wallpaper can show sharp: Clear wallpaper
+
+The frosted look came from `backdrop-filter` on the bar, cards, popups and toasts, plus
+the dim wash over the picture. A new switch in App settings → Background image —
+**Clear wallpaper** (`bgPure`) — turns all of that off: no blur anywhere (the drawer
+scrim keeps its own, that one is wanted), the dim layer drops back to grain only, and the
+surface alphas rise to 0.94/0.92 so text still sits on something readable. The pref is
+part of the app settings payload and applies before first paint like the rest of the
+appearance set.
+
+## Picking a node asks in a small card
+
+Node selection (plain-node warning, ordinary switch, direct route, end-external-session
+before a switch) used the full-screen confirm modal — a dimmed, blurred page for a
+yes/no. These now use `showMiniConfirm`: a small card above the bottom bar, no page dim,
+outside tap or Esc cancels, the same Promise contract as `showConfirm`. Destructive
+flows (deleting a node or subscription) keep the full dialog.
+
+Verified in Chromium against the packaged assets in both layouts: the docked pair stays
+inside the viewport with a stale measurement at 360 px, the node menu opens and stays open
+with three items and a red delete, both menus measure at their label width, the scrim
+blurs, the clear-wallpaper toggle switches the header's computed backdrop-filter to none,
+and the mini confirm resolves true on OK and false on outside tap with no overlay in
+between. i18n parity holds at five languages.
+
 # Fox V2Ray v6.3.4 Release Notes
 
 A test build. Only the third number moves, and nothing here is pushed through the update

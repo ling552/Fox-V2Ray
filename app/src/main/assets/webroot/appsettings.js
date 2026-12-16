@@ -163,6 +163,8 @@
         $('app-bg-dim-row').style.display = has ? '' : 'none';
         $('app-bg-theme').checked = p.bgTheme;
         $('app-bg-dim').value = p.bgDim;
+        $('app-bg-pure-row').style.display = has ? '' : 'none';
+        $('app-bg-pure').checked = p.bgPure;
     }
     // Dominant colour: hue histogram weighted by saturation*value; falls back to the mean colour.
     function dominantColor(ctx, w, h) {
@@ -210,6 +212,7 @@
     $('app-bg-remove').addEventListener('click', function () { T.clearImage(); showBgError(false); syncBg(); });
     $('app-bg-theme').addEventListener('change', function () { T.set({ bgTheme: this.checked }); });
     $('app-bg-dim').addEventListener('input', function () { T.set({ bgDim: +this.value }); });
+    $('app-bg-pure').addEventListener('change', function () { T.set({ bgPure: this.checked }); });
     syncBg();
 
     // ---- country flags: auto lookup after an import (read by main.js through localStorage)

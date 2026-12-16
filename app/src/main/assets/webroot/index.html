@@ -895,6 +895,10 @@
                         <label for="app-bg-dim"><span data-i18n="lbl_bg_dim">Image overlay</span><small data-i18n="desc_bg_dim">Blend the wallpaper with the theme background for readability</small></label>
                         <input type="range" id="app-bg-dim" min="0" max="80" step="5">
                     </div>
+                    <div class="setting-item-row toggle-row" id="app-bg-pure-row">
+                        <label for="app-bg-pure"><span data-i18n="lbl_bg_pure">Clear wallpaper</span><small data-i18n="desc_bg_pure">Show the wallpaper sharp: no frosted blur, no overlay wash</small></label>
+                        <input type="checkbox" id="app-bg-pure">
+                    </div>
                     <div class="hosts-panel-warn" id="app-bg-error" style="display:none;" data-i18n="err_bg_image">Could not use this image.</div>
                 </div>
 
@@ -2354,6 +2358,14 @@ extras  uri, name, exclude</pre>
         <button type="button" role="menuitem" class="dash-menu-item" id="nk-am-masque" data-i18n="add_masque">Add MASQUE</button>
         <button type="button" role="menuitem" class="dash-menu-item" id="nk-am-socks" data-i18n="add_socks">Add SOCKS</button>
         <button type="button" role="menuitem" class="dash-menu-item" id="nk-am-http" data-i18n="add_http">Add HTTP Proxy</button>
+    </div>
+
+    <!-- Per-node overflow menu (edit / share / delete), anchored to the row's
+         kebab button and retargeted on every open. -->
+    <div id="nk-node-menu" class="dash-more-menu" role="menu">
+        <button type="button" role="menuitem" class="dash-menu-item" id="nk-nm-edit" data-i18n="menu_edit">Edit</button>
+        <button type="button" role="menuitem" class="dash-menu-item" id="nk-nm-share" data-i18n="menu_copy_payload">Share</button>
+        <button type="button" role="menuitem" class="dash-menu-item btn-delete-item" id="nk-nm-delete" data-i18n="menu_delete">Delete</button>
     </div>
 
     <nav class="bottom-nav" aria-label="Main navigation">

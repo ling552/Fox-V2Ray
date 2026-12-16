@@ -2258,8 +2258,8 @@ async function selectNode(category, id) {
     if (isPlainVlessUri(node.rawUri)) plainWarnings.push(t('warn_plain_vless', { name: nodeName }));
     if (isPlainTrojanUri(node.rawUri)) plainWarnings.push(t('warn_plain_trojan', { name: nodeName }));
     const confirmed = plainWarnings.length
-        ? await showConfirm(plainWarnings.join('\n\n'), { okText: t('warn_plain_vless_ok') })
-        : await showConfirm(t('confirm_connect_node', { name: nodeName }));
+        ? await showMiniConfirm(plainWarnings.join('\n\n'), { okText: t('warn_plain_vless_ok') })
+        : await showMiniConfirm(t('confirm_connect_node', { name: nodeName }));
     if (!confirmed) return false;
 
     activeConfig = `${category}:${id}`;
@@ -2270,7 +2270,7 @@ async function selectNode(category, id) {
     // config, so a switch would write a file nobody opens. Ask first, then end it:
     // leaving the user with a selection that never takes effect is worse.
     if (extState().active) {
-        const ok = await showConfirm(t('confirm_end_session_switch', { name: nodeName }));
+        const ok = await showMiniConfirm(t('confirm_end_session_switch', { name: nodeName }));
         if (!ok) return false;
         await endExternalSession();
     }
@@ -2287,7 +2287,7 @@ async function selectNode(category, id) {
 // and applyActiveConfig() turns it into the router-only config.
 async function selectDirectNode() {
     if (!activeConfig) return;
-    const confirmed = await showConfirm(t('confirm_connect_direct'));
+    const confirmed = await showMiniConfirm(t('confirm_connect_direct'));
     if (!confirmed) return;
 
     activeConfig = null;
@@ -6881,6 +6881,53 @@ function showChoice(message, { okText, neutralText, cancelText }) {
     });
 }
 
+// Compact yes/no for in-list actions (node selection). The full-screen modal
+// stays for decisions that need reading room; this one is a small card near the
+// bottom: no page dim, no blur, outside tap or Esc means cancel.
+function showMiniConfirm(message, options = {}) {
+    return new Promise(resolve => {
+        const catcher = document.createElement('div');
+        catcher.className = 'mini-confirm-catcher';
+        const card = document.createElement('div');
+        card.className = 'mini-confirm-card';
+        card.setAttribute('role', 'alertdialog');
+        const msg = document.createElement('p');
+        msg.className = 'mini-confirm-msg';
+        msg.textContent = message;
+        const row = document.createElement('div');
+        row.className = 'mini-confirm-actions';
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'btn btn-confirm-cancel';
+        cancelBtn.textContent = options.cancelText || t('confirm_cancel');
+        const okBtn = document.createElement('button');
+        okBtn.type = 'button';
+        okBtn.className = 'btn btn-confirm-ok';
+        okBtn.textContent = options.okText || t('confirm_ok');
+        row.appendChild(cancelBtn);
+        row.appendChild(okBtn);
+        card.appendChild(msg);
+        card.appendChild(row);
+        document.body.appendChild(catcher);
+        document.body.appendChild(card);
+        requestAnimationFrame(() => card.classList.add('show'));
+        let settled = false;
+        const done = result => {
+            if (settled) return;
+            settled = true;
+            document.removeEventListener('keydown', onKey);
+            card.classList.remove('show');
+            setTimeout(() => { card.remove(); catcher.remove(); }, 150);
+            resolve(result);
+        };
+        const onKey = e => { if (e.key === 'Escape') done(false); };
+        document.addEventListener('keydown', onKey);
+        okBtn.onclick = () => done(true);
+        cancelBtn.onclick = () => done(false);
+        catcher.onclick = () => done(false);
+    });
+}
+
 function showToast(message, type = 'success') {
     const container = document.getElementById('toast-container');
     if (!container) return;
@@ -10372,6 +10419,49 @@ window.checkDeepLink = checkDeepLink;
         setCompact(p >= 0.62);
     }
 
+    // Self-healing geometry for the docked pair: whatever a stale measurement
+    // says (late fonts, a language switch, a text-zoom change), the pair must
+    // end inside the screen and clear of the status text. Read after the value
+    // has landed, not per scroll frame, then shrink/inset until it fits.
+    var guardRaf = 0;
+    function pairGuard() {
+        if (guardRaf || !actions || !badge || !header) return;
+        guardRaf = requestAnimationFrame(function () {
+            guardRaf = 0;
+            var root = document.documentElement;
+            if (parseFloat(root.style.getPropertyValue('--pq') || '0') <= 0) return;
+            var r = actions.getBoundingClientRect();
+            if (!r.width) return;
+            var vw = window.innerWidth || r.right + 10;
+            var style = root.style;
+            var wcol = parseFloat(style.getPropertyValue('--wcol')) || 190;
+            var reserve = parseFloat(style.getPropertyValue('--reserve')) || (wcol + 10);
+            var inset = parseFloat(style.getPropertyValue('--pair-inset')) || 0;
+            var chip = badge.getBoundingClientRect();
+            var chipTextEnd = chip.right - reserve;
+            var overR = r.right - (vw - 10);
+            var fixed = false;
+            if (overR > 0) { inset += Math.ceil(overR) + 10; fixed = true; }
+            // The pair is anchored at its right edge, so an oversized width
+            // walks off the LEFT of the screen — the left floor is whichever of
+            // the screen edge and the status text is stricter.
+            var leftFloor = Math.max(8, chipTextEnd + 6);
+            if (r.left < leftFloor) {
+                wcol -= Math.ceil(leftFloor - r.left) + 8;
+                if (wcol < 120) wcol = 120;
+                reserve = wcol + 10;
+                fixed = true;
+            }
+            if (!fixed) return;
+            style.setProperty('--pair-inset', Math.round(inset) + 'px');
+            style.setProperty('--wcol', Math.round(wcol) + 'px');
+            style.setProperty('--reserve', Math.round(reserve) + 'px');
+            curP = scrollP();
+            applyP(curP);
+            pairGuard();
+        });
+    }
+
     // A page scrolled to its bottom is fully compact, whatever a fractional
     // layout height says about the last pixel. Otherwise the pair can stop a
     // hair short of the status line.
@@ -10441,11 +10531,13 @@ window.checkDeepLink = checkDeepLink;
         // the scroll and starts the feedback that made the bar vibrate.
         var shrink = Math.max(0, Math.ceil(hExpanded - hCollapsed));
         root.style.setProperty('--hdr-shrink', shrink + 'px');
+        root.style.setProperty('--pair-inset', '0px');
         // A swipe a little longer than the travel the bar makes is enough to
         // dock it, with a floor so it is never twitchy under a thumb.
         dockDist = Math.max(120, Math.round(shrink * 1.6));
 
         applyP(scrollP());
+        pairGuard();
     }
 
     // Follow the target with a short low-pass. The target itself is now stable
@@ -10506,6 +10598,7 @@ window.checkDeepLink = checkDeepLink;
     // the page swaps content under a scroll position that did not move.
     window.mvHeaderResync = function () {
         applyP(scrollP());
+        pairGuard();
     };
     // Same read, but it lands on the value instead of easing towards it. Any glide
     // still running belongs to the page that just went away, so it is dropped rather
@@ -10516,6 +10609,7 @@ window.checkDeepLink = checkDeepLink;
         var target = scrollP();
         curP = target;
         applyP(target);
+        pairGuard();
     };
 
     // Pages fill in after they are shown: the profile list, the flag images, the hosts

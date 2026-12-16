@@ -264,12 +264,15 @@ html[data-layout="neko"].nk-dash #neko-list {
     object-fit: cover;
 }
 
-.nk-card-actions {
+.nk-card-side {
     flex: none;
     display: flex;
     align-items: center;
     gap: 2px;
+    margin-left: auto;
 }
+.nk-card-side .nk-ms { margin-left: 0; }
+.nk-act.nk-kebab { color: var(--md-on-surface-variant, #555); }
 .nk-act {
     width: 40px;
     height: 40px;
@@ -375,7 +378,11 @@ html[data-layout="neko"] #neko-drawer.show { display: block; }
     position: fixed;
     inset: 0;
     z-index: 940;
-    background: rgba(0, 0, 0, .42);
+    /* Frost what stays visible behind the drawer: the page keeps its shape but
+       stops competing with the menu for attention. */
+    background: rgba(0, 0, 0, .38);
+    -webkit-backdrop-filter: blur(16px) saturate(120%);
+    backdrop-filter: blur(16px) saturate(120%);
     opacity: 0;
     /* A touch that lands on the scrim must not scroll the page behind it: the
        page would slide while a menu is open and be at a different offset when
@@ -385,6 +392,9 @@ html[data-layout="neko"] #neko-drawer.show { display: block; }
     transition: opacity .16s linear;
 }
 #neko-scrim.show { opacity: 1; }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    #neko-scrim { background: rgba(0, 0, 0, .58); }
+}
 #neko-drawer {
     position: fixed;
     top: 0;

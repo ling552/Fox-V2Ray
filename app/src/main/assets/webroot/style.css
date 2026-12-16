@@ -2816,8 +2816,9 @@ textarea.pro-config-input {
     top: calc(100% + 6px);
     right: 0;
     z-index: 650;
-    width: 300px;
-    max-width: calc(100vw - 32px);
+    width: max-content;
+    min-width: 120px;
+    max-width: calc(100vw - 24px);
     padding: 4px 14px;
     background: var(--md-surface-3);
     border: 1px solid var(--md-outline-variant);
@@ -2838,6 +2839,7 @@ textarea.pro-config-input {
     transition-delay: 0s;
 }
 .dash-more-menu .setting-item-row { border-bottom: none; }
+.dash-more-menu .dash-menu-item.btn-delete-item { color: var(--md-error); font-weight: 600; }
 
 /* Cards */
 .dash-card {
@@ -2906,7 +2908,8 @@ textarea.pro-config-input {
 
 /* ===== [...] menu holds import + add actions ===== */
 .dash-more-menu {
-    width: 280px;
+    width: max-content;
+    min-width: 120px;
     padding: 6px;
     max-height: min(72vh, 560px);
     overflow-y: auto;
@@ -4456,7 +4459,7 @@ header { padding-bottom: calc(16px + 2px * var(--pq)); }
 .control-actions.header-control-actions {
     position: absolute;
     left: auto;
-    right: 0;
+    right: calc(var(--pair-inset, 0px) * var(--pq));
     bottom: 0;
     width: calc(100% - (100% - var(--wcol)) * var(--ps));
     height: calc(48px - 14px * var(--ps));
@@ -4533,3 +4536,52 @@ html.hdr-compact .status-badge.active { letter-spacing: 0; }
     max-height: calc(24px * (1 - var(--pq)));
     margin-top: calc(4px * (1 - var(--pq)));
 }
+
+/* ===== Clear wallpaper (App settings → Background image → Clear wallpaper) ==
+   The frosted look comes from backdrop-filter on every panel plus the dim wash
+   over the wallpaper. This mode shows the picture sharp instead: no blur
+   anywhere (the drawer scrim keeps its blur — that one is wanted), the dim
+   layer drops back to grain-only, and theme.js raises the surface opacities so
+   text still sits on something readable. */
+html.bg-pure { --mv-glass-blur: 0px; }
+html.bg-pure body *:not(#neko-scrim) {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
+html.bg-pure.has-bg body::after { opacity: .035; }
+
+/* ===== Mini confirm (node selection) ========================================
+   Picking a node is a quick yes/no; it asks in a small card near the bottom
+   instead of dimming and blurring the whole page. */
+.mini-confirm-catcher {
+    position: fixed;
+    inset: 0;
+    z-index: 1890;
+    background: transparent;
+}
+.mini-confirm-card {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%) translateY(8px);
+    bottom: calc(104px + env(safe-area-inset-bottom, 0px));
+    z-index: 1900;
+    width: min(330px, calc(100vw - 40px));
+    background: color-mix(in srgb, var(--md-surface-3) 96%, transparent);
+    border: 1px solid var(--mv-glass-border, rgba(0, 0, 0, .08));
+    border-radius: 20px;
+    box-shadow: 0 14px 40px rgba(0, 0, 0, .30);
+    padding: 14px 16px 12px;
+    opacity: 0;
+    transition: opacity .14s ease, transform .14s ease;
+}
+.mini-confirm-card.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.mini-confirm-msg {
+    margin: 0 0 10px;
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: var(--md-on-surface);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+.mini-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.mini-confirm-actions .btn { min-height: 36px; padding: 6px 16px; border-radius: 999px; font-size: 13px; }
