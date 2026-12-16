@@ -518,24 +518,42 @@ html[data-layout="neko"] .about-panel {
 
 .nk-bar-title[hidden] { display: none; }
 
-/* ===== Clear wallpaper / panel opacity, NekoBox layout ======================
-   The same two appearance settings the classic layout honours, applied to the
-   cards and the bars here: a bright picture must not turn the node list into
-   blurred glass, and at panel opacity 0 the picture is the background. */
-html.bg-pure.has-bg .nk-card,
-html.bg-pure.has-bg #neko-tabs,
-html.bg-pure.has-bg #neko-connbar {
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
+/* ===== Clear wallpaper / panel opacity / glass blur, NekoBox layout ==========
+   The appearance settings the classic layout honours, applied to the cards and
+   the bars here. The three work together:
+
+   - Glass blur (--mv-glass-blur, set by theme.js from the Glass blur slider)
+     is the blur *behind* a frosted surface. Cards get it whenever a wallpaper
+     is on, so a card reads as frosted glass instead of a bare hole in the
+     picture. It used to be switched off wholesale in clear-wallpaper mode,
+     which is what made the node list and the menus see-through.
+   - Panel opacity 0 drops the tint but keeps the blur (and the hairline
+     border): plain frosted glass, the same as the classic layout.
+   - Clear wallpaper only affects the picture layer (body::before), never the
+     panels.
+   - Frosted transparent top bar (#neko-appbar + #neko-tabs): the two fixed
+     bars at the top give up their solid surface and blur what scrolls under
+     them. Off by default: a backdrop-filter over a scrolling list is the most
+     expensive thing this screen can do, and the solid bar is the cheap,
+     jank-free look. */
+html.has-bg[data-layout="neko"] .nk-card {
+    -webkit-backdrop-filter: blur(var(--mv-glass-blur)) saturate(160%);
+    backdrop-filter: blur(var(--mv-glass-blur)) saturate(160%);
 }
-html.bg-panel-clear.has-bg .nk-card {
+html.bg-top-frost.has-bg[data-layout="neko"] #neko-appbar,
+html.bg-top-frost.has-bg[data-layout="neko"] #neko-tabs {
+    background: transparent;
+    -webkit-backdrop-filter: blur(var(--mv-glass-blur)) saturate(160%);
+    backdrop-filter: blur(var(--mv-glass-blur)) saturate(160%);
+}
+html.bg-panel-clear.has-bg[data-layout="neko"] .nk-card {
     background: transparent !important;
     border-color: color-mix(in srgb, var(--md-on-surface) 22%, transparent) !important;
     box-shadow: none !important;
 }
-html.bg-panel-clear.has-bg .nk-name,
-html.bg-panel-clear.has-bg .nk-sub,
-html.bg-panel-clear.has-bg .nk-ms {
+html.bg-panel-clear.has-bg[data-layout="neko"] .nk-name,
+html.bg-panel-clear.has-bg[data-layout="neko"] .nk-sub,
+html.bg-panel-clear.has-bg[data-layout="neko"] .nk-ms {
     text-shadow: 0 1px 2px color-mix(in srgb, var(--md-surface) 85%, transparent),
                  0 0 6px color-mix(in srgb, var(--md-surface) 70%, transparent);
 }

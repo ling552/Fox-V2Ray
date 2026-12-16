@@ -22,7 +22,7 @@
         { id: 'exclude',    label: 'sio_sc_exclude',    desc: 'sio_sc_exclude_d' },
         { id: 'appearance', label: 'sio_sc_appearance', desc: 'sio_sc_appearance_d' }
     ];
-    var THEME_KEYS = ['theme', 'color', 'seed', 'bgTheme', 'bgDim'];   // the wallpaper itself is not exported
+    var THEME_KEYS = ['theme', 'color', 'seed', 'bgTheme', 'bgDim', 'bgPure', 'bgPanel', 'bgBlur', 'bgTopFrost'];   // the wallpaper itself is not exported
 
     // Which scope does an advSettings key belong to?
     function classify(k) {

@@ -3011,6 +3011,16 @@ html.has-bg header {
     width: calc(100% + 32px);
     max-width: none;
 }
+/* Top bar, frosted transparent (App settings → Background image → Frosted
+   transparent top bar): the header gives up its surface tint and lets the
+   content scrolling under it show through a blur. Only the classic header is
+   meant here; the NekoBox app bar and subscription strip have their own rule
+   in neko/layout.css. */
+html.bg-top-frost.has-bg header {
+    background: transparent;
+    -webkit-backdrop-filter: blur(var(--mv-glass-blur)) saturate(180%);
+    backdrop-filter: blur(var(--mv-glass-blur)) saturate(180%);
+}
 html.has-bg .settings-group-box {
     border-radius: var(--md-shape-xl);
 }
@@ -3066,7 +3076,7 @@ html.has-bg .routing-empty-state {
     background: var(--md-surface-3) center / cover no-repeat;
 }
 .bg-actions { display: flex; gap: 8px; align-items: center; }
-#app-bg-dim { width: 140px; }
+#app-bg-dim, #app-bg-panel, #app-bg-blur { width: 140px; }
 html.has-bg .category-group { border-radius: var(--md-shape-xl); overflow: visible; }
 html.has-bg .category-group .category-header { border-radius: var(--md-shape-xl) var(--md-shape-xl) 0 0; }
 html.has-bg .category-group .category-header:last-child { border-radius: var(--md-shape-xl); border-bottom-color: transparent; }
@@ -4130,8 +4140,8 @@ header h1 {
     border: 1px solid var(--mv-glass-border);
     border-radius: var(--mv-radius-xl);
     background: var(--mv-liquid), var(--mv-glass-bg);
-    -webkit-backdrop-filter: blur(22px) saturate(170%);
-    backdrop-filter: blur(22px) saturate(170%);
+    -webkit-backdrop-filter: blur(var(--mv-glass-blur)) saturate(170%);
+    backdrop-filter: blur(var(--mv-glass-blur)) saturate(170%);
     box-shadow: 0 14px 40px rgba(0,0,0,.20), inset 0 1px 0 var(--mv-glass-highlight);
 }
 :root[data-theme="light"] .category-group,
@@ -4239,8 +4249,8 @@ textarea { border-radius: 20px !important; }
     border: 1px solid var(--mv-glass-border);
     border-radius: 30px;
     background: var(--mv-liquid), var(--mv-glass-bg-strong);
-    -webkit-backdrop-filter: blur(28px) saturate(190%);
-    backdrop-filter: blur(28px) saturate(190%);
+    -webkit-backdrop-filter: blur(var(--mv-glass-blur)) saturate(190%);
+    backdrop-filter: blur(var(--mv-glass-blur)) saturate(190%);
     box-shadow: 0 20px 50px rgba(0,0,0,.30), inset 0 1px 0 var(--mv-glass-highlight);
     padding-bottom: 0;
     overflow: hidden;
@@ -4266,8 +4276,8 @@ textarea { border-radius: 20px !important; }
 .modal-header {
     padding: 10px 8px;
     background: var(--mv-glass-bg-strong);
-    -webkit-backdrop-filter: blur(22px) saturate(170%);
-    backdrop-filter: blur(22px) saturate(170%);
+    -webkit-backdrop-filter: blur(var(--mv-glass-blur)) saturate(170%);
+    backdrop-filter: blur(var(--mv-glass-blur)) saturate(170%);
     border-bottom: 1px solid var(--mv-glass-border);
 }
 .modal-header h2 { font-size: 21px; font-weight: 700; letter-spacing: -.4px; }
@@ -4285,8 +4295,8 @@ textarea { border-radius: 20px !important; }
 /* ---- Toasts -------------------------------------------------------------- */
 .toast, .toast-message, #toast-container > div {
     border-radius: 18px !important;
-    -webkit-backdrop-filter: blur(20px) saturate(170%);
-    backdrop-filter: blur(20px) saturate(170%);
+    -webkit-backdrop-filter: blur(var(--mv-glass-blur)) saturate(170%);
+    backdrop-filter: blur(var(--mv-glass-blur)) saturate(170%);
 }
 
 /* ---- Graceful fallback when backdrop-filter is unavailable ---------------- */
@@ -4371,9 +4381,11 @@ textarea { border-radius: 20px !important; }
     bottom: auto !important;
     z-index: 1150 !important;
     border-radius: 20px !important;
-    background: color-mix(in srgb, var(--md-surface-3) 92%, transparent) !important;
-    -webkit-backdrop-filter: blur(24px) saturate(170%);
-    backdrop-filter: blur(24px) saturate(170%);
+    /* The surface, not surface-3: with a wallpaper surface-3 is translucent and
+       goes to zero at panel opacity 0, which left an open menu invisible. */
+    background: color-mix(in srgb, var(--md-surface) 94%, transparent) !important;
+    -webkit-backdrop-filter: blur(var(--mv-glass-blur)) saturate(160%);
+    backdrop-filter: blur(var(--mv-glass-blur)) saturate(160%);
     box-shadow: 0 18px 48px rgba(0,0,0,.34), inset 0 1px 0 var(--mv-glass-highlight);
 }
 .mv-popup button { white-space: normal; }
@@ -4538,21 +4550,16 @@ html.hdr-compact .status-badge.active { letter-spacing: 0; }
 }
 
 /* ===== Clear wallpaper (App settings → Background image → Clear wallpaper) ==
-   The frosted look comes from backdrop-filter on every panel plus the dim wash
-   over the wallpaper. This mode shows the picture sharp instead: no blur
-   anywhere (the drawer scrim keeps its blur — that one is wanted), the dim
-   layer drops back to grain-only, and theme.js raises the surface opacities so
-   text still sits on something readable. */
-html.bg-pure { --mv-glass-blur: 0px; }
-html.bg-pure body *:not(#neko-scrim) {
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-}
-/* The wallpaper is painted by body::before, and the ambient mesh rule further
-   down (body::before { filter: blur(56px) }) styles that same element: dropping
-   only the backdrop-filters left the picture itself blurred by 56 px, at 62%
-   opacity, which is why the switch looked like it did nothing. Clear wallpaper
-   is the picture as the file was: no filter, full strength. */
+   This setting is about the picture, not the interface. The wallpaper sits on
+   body::before and the ambient mesh rule further down styles that same element
+   with filter: blur(56px) at 62% opacity, so clear wallpaper switches that off
+   and drops the dim wash to nothing: the picture is the file as it was.
+
+   It deliberately does NOT switch the frosted panels off any more. Killing the
+   backdrop-filters here left cards and menus as bare holes in the page — a menu
+   read straight through the wallpaper. Frost is governed by the Glass blur
+   slider (--mv-glass-blur, set by theme.js), which has a floor and cannot be
+   turned off. */
 html.bg-pure.has-bg body::before {
     filter: none !important;
     -webkit-filter: none !important;
@@ -4562,9 +4569,12 @@ html.bg-pure.has-bg body::after { opacity: 0; background: none; }
 
 /* ===== Panel opacity 0 (App settings → Background image → Panel opacity) ====
    The last thing between the picture and the page is the panel itself: cards,
-   bars, menus and dialogs all paint a surface colour. At 0 the wallpaper is the
-   interface — the text sits on the picture with a stroke and a shadow, the way
-   the headings already do. --mv-panel-alpha is set by theme.js. */
+   bars, menus and dialogs all paint a surface colour. At 0 the tint goes: the
+   panel is plain frosted glass, so the picture is still visible through it but
+   the blur and the hairline border keep the card readable. The backdrop-filter
+   is deliberately left alone here (it used to be !important none, which is what
+   made transparent panels vanish); each surface keeps the blur it already has
+   from the glass rules, driven by --mv-glass-blur. */
 html.bg-panel-clear.has-bg .settings-group-box,
 html.bg-panel-clear.has-bg .config-item,
 html.bg-panel-clear.has-bg .category-group,
@@ -4580,8 +4590,6 @@ html.bg-panel-clear.has-bg .exposesocks-conn-row,
 html.bg-panel-clear.has-bg .btn-secondary,
 html.bg-panel-clear.has-bg .bottom-nav-inner {
     background: transparent !important;
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
     border-color: color-mix(in srgb, var(--md-on-surface) 22%, transparent) !important;
     box-shadow: none !important;
 }
@@ -4596,16 +4604,17 @@ html.bg-panel-clear.has-bg .dash-card {
                  0 0 6px color-mix(in srgb, var(--md-surface) 70%, transparent);
 }
 /* Menus and dialogs are not on the page, they are over it: they keep a floor so
-   a menu is never read through the wallpaper. */
+   a menu is never read through the wallpaper. 94% of the opaque --md-surface
+   (not --md-surface-3, whose alpha follows the panel slider and reached 0). */
 html.bg-panel-clear.has-bg .dash-more-menu,
 html.bg-panel-clear.has-bg .category-dropdown-menu,
 html.bg-panel-clear.has-bg .node-dropdown-menu,
 html.bg-panel-clear.has-bg .modal-content,
 html.bg-panel-clear.has-bg .update-dialog,
 html.bg-panel-clear.has-bg .mini-confirm-card {
-    background: color-mix(in srgb, var(--md-surface) 92%, transparent) !important;
-    -webkit-backdrop-filter: blur(10px) !important;
-    backdrop-filter: blur(10px) !important;
+    background: color-mix(in srgb, var(--md-surface) 94%, transparent) !important;
+    -webkit-backdrop-filter: blur(var(--mv-glass-blur)) saturate(160%) !important;
+    backdrop-filter: blur(var(--mv-glass-blur)) saturate(160%) !important;
 }
 
 /* ===== Mini confirm (node selection) ========================================

@@ -1,3 +1,59 @@
+# Fox V2Ray v6.3.7 Release Notes
+
+A test build. Only the third number moves, and nothing here is pushed through the update
+channel — `update.json` still points at v6.3.0.
+
+## Glass blur: a slider that cannot be switched off
+
+New slider under Background image (`bgBlur`, 10–100, part of the appearance payload): the
+blur *behind* node cards and menus. It drives one variable, `--mv-glass-blur`, which the
+header, the classic glass cards, the NekoBox `.nk-card`, the bottom dock, toasts, modal
+headers and every popup menu now read. The mapping is `4 + value × 0.35` px — default 60
+→ 25 px, lowest stop 10 → 7.5 px, top 100 → 39 px — and the stored value is clamped to
+10–100, so there is no stop at which the surfaces go sharp.
+
+This is what was wrong in 6.3.6: Clear wallpaper still switched every `backdrop-filter` off
+with `!important` (a rule left from the first version of the switch). With Panel opacity
+also at 0 the cards and the node menu were bare holes in the picture — the menu text sat
+straight on the wallpaper. Clear wallpaper now only touches the wallpaper layer.
+
+## Menus are never read-through
+
+`.mv-popup` painted `--md-surface-3` at 92%, and that variable carries the panel-opacity
+alpha while a wallpaper is on: at 0% an open menu was transparent. Menus, dialogs and the
+mini confirm card now take the opaque `--md-surface` at 94% with the blur slider's radius.
+An open node menu is a solid frosted panel at every setting.
+
+Measured on the packaged stylesheet — Clear wallpaper, 0% panels, 60 blur, NekoBox layout:
+`.nk-card` transparent with `backdrop-filter: blur(25px) saturate(1.6)`; menu
+`color(srgb … / 0.94)` with the same blur; `#neko-appbar` and `#neko-tabs` transparent and
+blurred with the top-bar switch on; `body::before` `filter: none`, `opacity: 1`.
+
+## Clear wallpaper starts the panels at their most solid
+
+Turning Clear wallpaper on used to set Panel opacity to 0 — that is where the see-through
+screens came from. It now sets it to the slider's maximum (100); 0 is still reachable by
+hand. Below 2% the panels are plain frosted glass: the tint and the shadow go, the blur
+and the hairline border stay, so a card is a pane of glass instead of a hole. Installs
+that already had Clear wallpaper on with the slider at 0 are moved to 100 once on update
+(`bgTuneV2` marker).
+
+## New: frosted transparent top bar
+
+Toggle under Background image (`bgTopFrost`). On, the top gives up its solid surface and
+blurs what scrolls beneath it: `header` in the classic layout, `#neko-appbar` and the
+subscription strip in NekoBox. Off by default — a backdrop-filter over a scrolling list is
+the most expensive composite this screen can do, and the solid bar is the cheap, smooth
+look.
+
+## Also
+
+- `#app-bg-dim`, `#app-bg-panel` and `#app-bg-blur` share one slider width so the rows
+  line up.
+- Appearance export/import (`settingsio.js`) now carries `bgPure`, `bgPanel`, `bgBlur`,
+  `bgTopFrost`.
+- i18n: new strings in all five blocks (en / zh / zh-tw / vi / ru), 1013 keys each.
+
 # Fox V2Ray v6.3.6 Release Notes
 
 A test build. Only the third number moves, and nothing here is pushed through the update

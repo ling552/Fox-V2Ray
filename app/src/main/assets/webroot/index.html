@@ -900,8 +900,16 @@
                         <input type="checkbox" id="app-bg-pure">
                     </div>
                     <div class="setting-item-row" id="app-bg-panel-row">
-                        <label for="app-bg-panel"><span data-i18n="lbl_bg_panel">Panel opacity</span><small data-i18n="desc_bg_panel">How solid cards and bars sit on the picture. 0 leaves them fully transparent, so the wallpaper shows through untouched.</small></label>
+                        <label for="app-bg-panel"><span data-i18n="lbl_bg_panel">Panel opacity</span><small data-i18n="desc_bg_panel">How solid cards, bars and menus sit on the picture. At 0 they become plain frosted glass: the blur stays, the tint is gone.</small></label>
                         <input type="range" id="app-bg-panel" min="0" max="100" step="2">
+                    </div>
+                    <div class="setting-item-row" id="app-bg-blur-row">
+                        <label for="app-bg-blur"><span data-i18n="lbl_bg_blur">Glass blur</span><small data-i18n="desc_bg_blur">Blur strength for node cards and menus. Always on — the slider only changes how strong it is.</small></label>
+                        <input type="range" id="app-bg-blur" min="10" max="100" step="5">
+                    </div>
+                    <div class="setting-item-row toggle-row" id="app-bg-topfrost-row">
+                        <label for="app-bg-topfrost"><span data-i18n="lbl_bg_topfrost">Frosted transparent top bar</span><small data-i18n="desc_bg_topfrost">Make the top bar transparent and blur the content scrolling behind it.</small></label>
+                        <input type="checkbox" id="app-bg-topfrost">
                     </div>
                     <div class="hosts-panel-warn" id="app-bg-error" style="display:none;" data-i18n="err_bg_image">Could not use this image.</div>
                 </div>

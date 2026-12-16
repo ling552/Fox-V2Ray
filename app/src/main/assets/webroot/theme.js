@@ -8,7 +8,7 @@
     'use strict';
 
     var DEFAULT_SEED = '#006E1C';                 // Material baseline green
-    var DEFAULTS = { theme: 'system', color: 'system', seed: DEFAULT_SEED, bg: false, bgTheme: false, bgSeed: '', bgDim: 35, bgPure: false, bgPanel: 78, dpi: 100, layout: 'classic' };
+    var DEFAULTS = { theme: 'system', color: 'system', seed: DEFAULT_SEED, bg: false, bgTheme: false, bgSeed: '', bgDim: 35, bgPure: false, bgPanel: 78, bgBlur: 60, bgTopFrost: false, dpi: 100, layout: 'classic' };
     var BG_KEY = 'mv_bg_image';                   // wallpaper data URL (downscaled JPEG), per-device
     var MIN_SDK_SYSTEM_COLOR = 31;                // Monet / dynamic colour exists from Android 12 (API 31); Default and a custom colour work everywhere
 
@@ -153,7 +153,13 @@
             layout: (o.layout === 'neko' ? 'neko' : 'classic'),
             bgDim: Math.max(0, Math.min(80, Number(o.bgDim) >= 0 ? Math.round(Number(o.bgDim)) : DEFAULTS.bgDim)),
             bgPure: o.bgPure === true,
-            bgPanel: Math.max(0, Math.min(100, Number(o.bgPanel) >= 0 ? Math.round(Number(o.bgPanel)) : DEFAULTS.bgPanel))
+            bgPanel: Math.max(0, Math.min(100, Number(o.bgPanel) >= 0 ? Math.round(Number(o.bgPanel)) : DEFAULTS.bgPanel)),
+            // Glass blur strength for cards and menus. The slider itself starts at 10 and
+            // the mapping below keeps a 4 px floor, so blur can be tuned but never turned
+            // off — a fully sharp panel over a picture reads as a hole in the page.
+            bgBlur: Math.max(10, Math.min(100, Number(o.bgBlur) >= 0 ? Math.round(Number(o.bgBlur)) : DEFAULTS.bgBlur)),
+            bgTopFrost: o.bgTopFrost === true,
+            bgTuneV2: o.bgTuneV2 === true
         };
     }
     function getImage() { try { return (global.localStorage && localStorage.getItem(BG_KEY)) || ''; } catch (e) { return ''; } }
@@ -169,7 +175,19 @@
         try {
             raw = hostHas('getAppSettings') ? host.getAppSettings() : (global.localStorage && localStorage.getItem('mv_app_settings'));
         } catch (e) { /* ignore */ }
-        try { return sanitize(raw ? JSON.parse(raw) : null); } catch (e) { return sanitize(null); }
+        var parsed = null;
+        try { parsed = raw ? JSON.parse(raw) : null; } catch (e) { parsed = null; }
+        var p = sanitize(parsed);
+        // One-time fix for installs that switched on Clear wallpaper in 6.3.6:
+        // that switch used to force Panel opacity to 0, leaving cards and menus
+        // as bare holes in the picture. Clear wallpaper now starts the panels at
+        // their most solid, so move those installs there once and remember it.
+        if (parsed && parsed.bgTuneV2 !== true) {
+            if (p.bgPure && p.bgPanel <= 2) p.bgPanel = 100;
+            p.bgTuneV2 = true;
+            save(p);
+        }
+        return p;
     }
     function save(p) {
         var raw = JSON.stringify(p);
@@ -206,29 +224,39 @@
         var r = resolve(prefs), root = document.documentElement;
         var bgOn = prefs.bg && !!img;
         Object.keys(r.scheme).forEach(function (k) { root.style.setProperty(k, r.scheme[k]); });
+        // Glass blur strength (App settings → Background image → Blur strength). One
+        // variable drives every frosted surface: the header/app bar, the cards, the
+        // node rows and every popup menu. 4..39 px: the slider's lowest stop is 10
+        // and even at 0 a 4 px floor would remain, so blur is never switched off.
+        var blurPx = 4 + prefs.bgBlur * 0.35;
+        root.style.setProperty('--mv-glass-blur', Math.round(blurPx * 10) / 10 + 'px');
         // Wallpaper: cards turn translucent so the picture shows through; --mv-bg-dim darkens/lightens it.
-        // bgPure (clear wallpaper) shows the picture sharp: surfaces go nearly
-        // opaque to keep text readable while every frost/blur is switched off.
+        // bgPure (clear wallpaper) shows the picture itself sharp: the 56 px
+        // filter on the wallpaper layer and the dim wash are switched off. It no
+        // longer touches the panel opacity: clear wallpaper means the picture is
+        // clear, not the interface. Panels follow the sliders like everywhere else.
         var pure = bgOn && prefs.bgPure;
         // Panel opacity is the one control over how much the cards, bars and
-        // menus sit between the picture and the text. Clear wallpaper starts it
-        // at "transparent" so the picture is the background rather than a wash
-        // behind translucent panels; the slider then goes up from there.
+        // menus sit between the picture and the text. The same curve applies in
+        // every mode; 0 switches to the plain frosted glass (blur only, no tint).
         var panel = bgOn ? prefs.bgPanel / 100 : 1;
         if (bgOn) {
-            var surf = pure ? Math.min(panel, 0.25) : (r.dark ? 0.72 : 0.78) * (0.35 + 0.65 * panel);
+            var surf = (r.dark ? 0.72 : 0.78) * (0.35 + 0.65 * panel);
             ['--md-surface-1', '--md-surface-2', '--md-surface-3'].forEach(function (k) {
                 root.style.setProperty(k, 'rgba(' + hexToRgb(r.scheme[k]).join(',') + ',' + surf + ')');
             });
             root.style.setProperty('--mv-bg-image', 'url("' + img + '")');
             root.style.setProperty('--mv-bg-dim', 'rgba(' + hexToRgb(r.scheme['--md-surface']).join(',') + ',' + (prefs.bgDim / 100) + ')');
-            root.style.setProperty('--mv-surface-glass', 'rgba(' + hexToRgb(r.scheme['--md-surface']).join(',') + ',' + (pure ? panel : 0.6 * (0.4 + 0.6 * panel)) + ')');
+            root.style.setProperty('--mv-surface-glass', 'rgba(' + hexToRgb(r.scheme['--md-surface']).join(',') + ',' + (0.6 * (0.4 + 0.6 * panel)) + ')');
         } else {
             ['--mv-bg-image', '--mv-bg-dim', '--mv-surface-glass'].forEach(function (k) { root.style.removeProperty(k); });
         }
         root.classList.toggle('has-bg', bgOn);
         root.classList.toggle('bg-pure', pure);
         root.classList.toggle('bg-panel-clear', bgOn && panel <= 0.02);
+        // Top bar (header in the classic layout, app bar + subscription strip in
+        // NekoBox): transparent, with a frosted blur of what scrolls under it.
+        root.classList.toggle('bg-top-frost', bgOn && prefs.bgTopFrost);
         root.setAttribute('data-theme', r.dark ? 'dark' : 'light');
         // Read by style.css / neko/layout.css. Set here so the first paint is
         // already in the right layout; neko.js only fills it in afterwards.

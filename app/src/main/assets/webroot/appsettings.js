@@ -167,6 +167,11 @@
         $('app-bg-pure').checked = p.bgPure;
         $('app-bg-panel-row').style.display = has ? '' : 'none';
         $('app-bg-panel').value = p.bgPanel;
+        // Blur strength is not tied to a picture: the ambient mesh is behind the
+        // glass cards even without one, so the slider always applies.
+        $('app-bg-blur').value = p.bgBlur;
+        $('app-bg-topfrost-row').style.display = has ? '' : 'none';
+        $('app-bg-topfrost').checked = p.bgTopFrost;
     }
     // Dominant colour: hue histogram weighted by saturation*value; falls back to the mean colour.
     function dominantColor(ctx, w, h) {
@@ -215,14 +220,17 @@
     $('app-bg-theme').addEventListener('change', function () { T.set({ bgTheme: this.checked }); });
     $('app-bg-dim').addEventListener('input', function () { T.set({ bgDim: +this.value }); });
     $('app-bg-pure').addEventListener('change', function () {
-        // Clear wallpaper is the sharp picture plus see-through panels; the
-        // slider starts at 0 there so "clear" means clear, and is left where
-        // the user put it when the switch goes back off.
+        // Clear wallpaper is about the picture, not the interface: the wallpaper
+        // layer loses its blur and wash, while the panels start at their most
+        // solid (the slider's maximum) instead of dropping to see-through. The
+        // slider is still there to go lower; the switch going off leaves it.
         var on = this.checked;
-        T.set(on ? { bgPure: true, bgPanel: 0 } : { bgPure: false });
+        T.set(on ? { bgPure: true, bgPanel: 100 } : { bgPure: false });
         $('app-bg-panel').value = T.get().bgPanel;
     });
     $('app-bg-panel').addEventListener('input', function () { T.set({ bgPanel: +this.value }); });
+    $('app-bg-blur').addEventListener('input', function () { T.set({ bgBlur: +this.value }); });
+    $('app-bg-topfrost').addEventListener('change', function () { T.set({ bgTopFrost: this.checked }); });
     syncBg();
 
     // ---- country flags: auto lookup after an import (read by main.js through localStorage)
