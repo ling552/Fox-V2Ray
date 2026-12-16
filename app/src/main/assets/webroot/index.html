@@ -899,6 +899,10 @@
                         <label for="app-bg-pure"><span data-i18n="lbl_bg_pure">Clear wallpaper</span><small data-i18n="desc_bg_pure">Show the wallpaper sharp: no frosted blur, no overlay wash</small></label>
                         <input type="checkbox" id="app-bg-pure">
                     </div>
+                    <div class="setting-item-row" id="app-bg-panel-row">
+                        <label for="app-bg-panel"><span data-i18n="lbl_bg_panel">Panel opacity</span><small data-i18n="desc_bg_panel">How solid cards and bars sit on the picture. 0 leaves them fully transparent, so the wallpaper shows through untouched.</small></label>
+                        <input type="range" id="app-bg-panel" min="0" max="100" step="2">
+                    </div>
                     <div class="hosts-panel-warn" id="app-bg-error" style="display:none;" data-i18n="err_bg_image">Could not use this image.</div>
                 </div>
 
@@ -2334,6 +2338,7 @@ extras  uri, name, exclude</pre>
         <button type="button" role="menuitem" class="dash-menu-item" id="nk-mm-http" data-i18n="menu_check_http">Check HTTP</button>
         <button type="button" role="menuitem" class="dash-menu-item" id="nk-mm-ip" data-i18n="menu_check_ip">Check exit IP</button>
         <button type="button" role="menuitem" class="dash-menu-item" id="nk-mm-flag" data-i18n="menu_get_flag">Get country flags</button>
+        <button type="button" role="menuitem" class="dash-menu-item" id="nk-mm-testlog" data-i18n="menu_test_log">Last test log</button>
         <div class="dash-menu-divider" role="separator"></div>
         <button type="button" role="menuitem" class="dash-menu-item btn-delete-item" id="nk-mm-delete" data-i18n="menu_delete">Delete</button>
     </div>
@@ -2364,7 +2369,15 @@ extras  uri, name, exclude</pre>
          kebab button and retargeted on every open. -->
     <div id="nk-node-menu" class="dash-more-menu" role="menu">
         <button type="button" role="menuitem" class="dash-menu-item" id="nk-nm-edit" data-i18n="menu_edit">Edit</button>
+        <button type="button" role="menuitem" class="dash-menu-item" id="nk-nm-move" data-i18n="menu_move_node">Move to subscription</button>
         <button type="button" role="menuitem" class="dash-menu-item" id="nk-nm-share" data-i18n="menu_copy_payload">Share</button>
+        <button type="button" role="menuitem" class="dash-menu-item" id="nk-nm-full" data-i18n="menu_copy_full_config">Copy full config</button>
+        <div class="dash-menu-divider" role="separator"></div>
+        <button type="button" role="menuitem" class="dash-menu-item" id="nk-nm-tcp" data-i18n="menu_tcping">TCPing</button>
+        <button type="button" role="menuitem" class="dash-menu-item" id="nk-nm-http" data-i18n="menu_check_http">Check HTTP</button>
+        <button type="button" role="menuitem" class="dash-menu-item" id="nk-nm-ip" data-i18n="menu_check_ip">Check exit IP</button>
+        <button type="button" role="menuitem" class="dash-menu-item" id="nk-nm-flag" data-i18n="menu_get_flag">Get flag</button>
+        <div class="dash-menu-divider" role="separator"></div>
         <button type="button" role="menuitem" class="dash-menu-item btn-delete-item" id="nk-nm-delete" data-i18n="menu_delete">Delete</button>
     </div>
 

@@ -317,12 +317,21 @@
     function openNodeMenu(cat, node, anchor) {
         var menu = d('nk-node-menu');
         if (!menu || !anchor) return;
+        // Second tap on the same kebab closes what the first tap opened. The
+        // document-level closer never sees this click (the kebab stops it), so
+        // without this the menu could only be dismissed by tapping elsewhere.
+        var reopen = menu.classList.contains('show') && menu._nvAnchor === anchor && menu._node === node;
         closeAllMenus();
+        if (reopen) return;
         menu._cat = cat;
         menu._node = node;
-        var share = d('nk-nm-share');
-        if (share) share.hidden = !!(typeof _isGroupNode === 'function' && _isGroupNode(node));
+        var isGroup = !!(typeof _isGroupNode === 'function' && _isGroupNode(node));
+        ['nk-nm-share', 'nk-nm-full', 'nk-nm-tcp', 'nk-nm-http', 'nk-nm-ip', 'nk-nm-flag'].forEach(function (id) {
+            var el = d(id);
+            if (el) el.hidden = isGroup;
+        });
         showPopupMenu(menu, anchor);
+        menu._nvAnchor = anchor;
     }
 
     function nodeMenuTarget() {
@@ -664,14 +673,34 @@
                     fn(ev, tgt.cat, tgt.node);
                 };
             };
-            var nmEdit = d('nk-nm-edit'), nmShare = d('nk-nm-share'), nmDel = d('nk-nm-delete');
+            var nmEdit = d('nk-nm-edit'), nmMove = d('nk-nm-move'), nmShare = d('nk-nm-share'),
+                nmFull = d('nk-nm-full'), nmTcp = d('nk-nm-tcp'), nmHttp = d('nk-nm-http'),
+                nmIp = d('nk-nm-ip'), nmFlag = d('nk-nm-flag'), nmDel = d('nk-nm-delete');
             if (nmEdit) nmEdit.addEventListener('click', act(function (ev, cat, node) {
                 if (typeof _isGroupNode === 'function' && _isGroupNode(node)) return openPolicyGroupModal(node.id);
                 if (node.protocol === 'chain') return openProxyChainEditModal(ev, cat, node.id);
                 return openEditNodeModal(ev, cat, node.id);
             }));
+            if (nmMove) nmMove.addEventListener('click', act(function (ev, cat, node) {
+                openMoveNodeModal(ev, cat, node.id);
+            }));
             if (nmShare) nmShare.addEventListener('click', act(function (ev, cat, node) {
                 copyNodePayloadUrl(ev, cat, node.id);
+            }));
+            if (nmFull) nmFull.addEventListener('click', act(function (ev, cat, node) {
+                copyNodeFullConfig(ev, cat, node.id);
+            }));
+            if (nmTcp) nmTcp.addEventListener('click', act(function (ev, cat, node) {
+                runNodeTest(ev, cat, node.id, 'tcp');
+            }));
+            if (nmHttp) nmHttp.addEventListener('click', act(function (ev, cat, node) {
+                runNodeTest(ev, cat, node.id, 'http');
+            }));
+            if (nmIp) nmIp.addEventListener('click', act(function (ev, cat, node) {
+                runNodeTest(ev, cat, node.id, 'ip');
+            }));
+            if (nmFlag) nmFlag.addEventListener('click', act(function (ev, cat, node) {
+                runNodeFlag(ev, cat, node.id);
             }));
             if (nmDel) nmDel.addEventListener('click', act(function (ev, cat, node) {
                 deleteNode(ev, cat, node.id);
@@ -706,6 +735,7 @@
         onMenu('nk-mm-http', function (e) { runCategoryTest(e, menuCat(), 'http'); });
         onMenu('nk-mm-ip', function (e) { runCategoryTest(e, menuCat(), 'ip'); });
         onMenu('nk-mm-flag', function (e) { runCategoryFlags(e, menuCat()); });
+        onMenu('nk-mm-testlog', function () { openLastTestLog(); });
         onMenu('nk-mm-delete', function () { removeCategory(menuCat()); });
 
         // --- add menu -----------------------------------------------------

@@ -8,7 +8,7 @@
     'use strict';
 
     var DEFAULT_SEED = '#006E1C';                 // Material baseline green
-    var DEFAULTS = { theme: 'system', color: 'system', seed: DEFAULT_SEED, bg: false, bgTheme: false, bgSeed: '', bgDim: 35, bgPure: false, dpi: 100, layout: 'classic' };
+    var DEFAULTS = { theme: 'system', color: 'system', seed: DEFAULT_SEED, bg: false, bgTheme: false, bgSeed: '', bgDim: 35, bgPure: false, bgPanel: 78, dpi: 100, layout: 'classic' };
     var BG_KEY = 'mv_bg_image';                   // wallpaper data URL (downscaled JPEG), per-device
     var MIN_SDK_SYSTEM_COLOR = 31;                // Monet / dynamic colour exists from Android 12 (API 31); Default and a custom colour work everywhere
 
@@ -152,7 +152,8 @@
             dpi: Math.max(60, Math.min(200, Number(o.dpi) >= 60 ? Math.round(Number(o.dpi)) : DEFAULTS.dpi)),
             layout: (o.layout === 'neko' ? 'neko' : 'classic'),
             bgDim: Math.max(0, Math.min(80, Number(o.bgDim) >= 0 ? Math.round(Number(o.bgDim)) : DEFAULTS.bgDim)),
-            bgPure: o.bgPure === true
+            bgPure: o.bgPure === true,
+            bgPanel: Math.max(0, Math.min(100, Number(o.bgPanel) >= 0 ? Math.round(Number(o.bgPanel)) : DEFAULTS.bgPanel))
         };
     }
     function getImage() { try { return (global.localStorage && localStorage.getItem(BG_KEY)) || ''; } catch (e) { return ''; } }
@@ -209,19 +210,25 @@
         // bgPure (clear wallpaper) shows the picture sharp: surfaces go nearly
         // opaque to keep text readable while every frost/blur is switched off.
         var pure = bgOn && prefs.bgPure;
+        // Panel opacity is the one control over how much the cards, bars and
+        // menus sit between the picture and the text. Clear wallpaper starts it
+        // at "transparent" so the picture is the background rather than a wash
+        // behind translucent panels; the slider then goes up from there.
+        var panel = bgOn ? prefs.bgPanel / 100 : 1;
         if (bgOn) {
-            var surf = pure ? 0.94 : (r.dark ? 0.72 : 0.78);
+            var surf = pure ? Math.min(panel, 0.25) : (r.dark ? 0.72 : 0.78) * (0.35 + 0.65 * panel);
             ['--md-surface-1', '--md-surface-2', '--md-surface-3'].forEach(function (k) {
                 root.style.setProperty(k, 'rgba(' + hexToRgb(r.scheme[k]).join(',') + ',' + surf + ')');
             });
             root.style.setProperty('--mv-bg-image', 'url("' + img + '")');
             root.style.setProperty('--mv-bg-dim', 'rgba(' + hexToRgb(r.scheme['--md-surface']).join(',') + ',' + (prefs.bgDim / 100) + ')');
-            root.style.setProperty('--mv-surface-glass', 'rgba(' + hexToRgb(r.scheme['--md-surface']).join(',') + ',' + (pure ? 0.92 : 0.6) + ')');
+            root.style.setProperty('--mv-surface-glass', 'rgba(' + hexToRgb(r.scheme['--md-surface']).join(',') + ',' + (pure ? panel : 0.6 * (0.4 + 0.6 * panel)) + ')');
         } else {
             ['--mv-bg-image', '--mv-bg-dim', '--mv-surface-glass'].forEach(function (k) { root.style.removeProperty(k); });
         }
         root.classList.toggle('has-bg', bgOn);
         root.classList.toggle('bg-pure', pure);
+        root.classList.toggle('bg-panel-clear', bgOn && panel <= 0.02);
         root.setAttribute('data-theme', r.dark ? 'dark' : 'light');
         // Read by style.css / neko/layout.css. Set here so the first paint is
         // already in the right layout; neko.js only fills it in afterwards.

@@ -517,3 +517,25 @@ html[data-layout="neko"] .about-panel {
 #nk-add-menu .dash-menu-item[hidden] { display: none; }
 
 .nk-bar-title[hidden] { display: none; }
+
+/* ===== Clear wallpaper / panel opacity, NekoBox layout ======================
+   The same two appearance settings the classic layout honours, applied to the
+   cards and the bars here: a bright picture must not turn the node list into
+   blurred glass, and at panel opacity 0 the picture is the background. */
+html.bg-pure.has-bg .nk-card,
+html.bg-pure.has-bg #neko-tabs,
+html.bg-pure.has-bg #neko-connbar {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
+html.bg-panel-clear.has-bg .nk-card {
+    background: transparent !important;
+    border-color: color-mix(in srgb, var(--md-on-surface) 22%, transparent) !important;
+    box-shadow: none !important;
+}
+html.bg-panel-clear.has-bg .nk-name,
+html.bg-panel-clear.has-bg .nk-sub,
+html.bg-panel-clear.has-bg .nk-ms {
+    text-shadow: 0 1px 2px color-mix(in srgb, var(--md-surface) 85%, transparent),
+                 0 0 6px color-mix(in srgb, var(--md-surface) 70%, transparent);
+}

@@ -4548,7 +4548,65 @@ html.bg-pure body *:not(#neko-scrim) {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
 }
-html.bg-pure.has-bg body::after { opacity: .035; }
+/* The wallpaper is painted by body::before, and the ambient mesh rule further
+   down (body::before { filter: blur(56px) }) styles that same element: dropping
+   only the backdrop-filters left the picture itself blurred by 56 px, at 62%
+   opacity, which is why the switch looked like it did nothing. Clear wallpaper
+   is the picture as the file was: no filter, full strength. */
+html.bg-pure.has-bg body::before {
+    filter: none !important;
+    -webkit-filter: none !important;
+    opacity: 1 !important;
+}
+html.bg-pure.has-bg body::after { opacity: 0; background: none; }
+
+/* ===== Panel opacity 0 (App settings → Background image → Panel opacity) ====
+   The last thing between the picture and the page is the panel itself: cards,
+   bars, menus and dialogs all paint a surface colour. At 0 the wallpaper is the
+   interface — the text sits on the picture with a stroke and a shadow, the way
+   the headings already do. --mv-panel-alpha is set by theme.js. */
+html.bg-panel-clear.has-bg .settings-group-box,
+html.bg-panel-clear.has-bg .config-item,
+html.bg-panel-clear.has-bg .category-group,
+html.bg-panel-clear.has-bg .category-header,
+html.bg-panel-clear.has-bg .dash-card,
+html.bg-panel-clear.has-bg .hub-row,
+html.bg-panel-clear.has-bg .setting-item-row,
+html.bg-panel-clear.has-bg header,
+html.bg-panel-clear.has-bg .settings-form-panel,
+html.bg-panel-clear.has-bg .hosts-empty-state,
+html.bg-panel-clear.has-bg .routing-empty-state,
+html.bg-panel-clear.has-bg .exposesocks-conn-row,
+html.bg-panel-clear.has-bg .btn-secondary,
+html.bg-panel-clear.has-bg .bottom-nav-inner {
+    background: transparent !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    border-color: color-mix(in srgb, var(--md-on-surface) 22%, transparent) !important;
+    box-shadow: none !important;
+}
+/* Text on bare picture: a thin outline plus a soft shadow, same treatment the
+   wallpaper headings got, so a light photo cannot swallow dark text. */
+html.bg-panel-clear.has-bg .settings-form-panel,
+html.bg-panel-clear.has-bg .config-item,
+html.bg-panel-clear.has-bg .hub-row,
+html.bg-panel-clear.has-bg .setting-item-row,
+html.bg-panel-clear.has-bg .dash-card {
+    text-shadow: 0 1px 2px color-mix(in srgb, var(--md-surface) 85%, transparent),
+                 0 0 6px color-mix(in srgb, var(--md-surface) 70%, transparent);
+}
+/* Menus and dialogs are not on the page, they are over it: they keep a floor so
+   a menu is never read through the wallpaper. */
+html.bg-panel-clear.has-bg .dash-more-menu,
+html.bg-panel-clear.has-bg .category-dropdown-menu,
+html.bg-panel-clear.has-bg .node-dropdown-menu,
+html.bg-panel-clear.has-bg .modal-content,
+html.bg-panel-clear.has-bg .update-dialog,
+html.bg-panel-clear.has-bg .mini-confirm-card {
+    background: color-mix(in srgb, var(--md-surface) 92%, transparent) !important;
+    -webkit-backdrop-filter: blur(10px) !important;
+    backdrop-filter: blur(10px) !important;
+}
 
 /* ===== Mini confirm (node selection) ========================================
    Picking a node is a quick yes/no; it asks in a small card near the bottom

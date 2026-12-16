@@ -246,17 +246,79 @@ final class RootShell {
         return s;
     }
 
+    /**
+     * Opens one root shell, in two steps.
+     *
+     * <p>{@link Shell#FLAG_MOUNT_MASTER} makes libsu run {@code su -M}, which is a Magisk
+     * flag: it puts the shell in the global mount namespace so a bind mount made here is
+     * seen by every process. The root managers that are not Magisk do not accept it —
+     * KernelSU's {@code su} has no {@code -M}, and APatch's refuses it — so the request is
+     * denied and the pool gets nothing. On those devices the app then reported "no root" and
+     * the whole root engine was unreachable, which is what "unusable on some phones" looked
+     * like from the outside.
+     *
+     * <p>So: try the mount-master shell first (it is what Magisk needs and what the module
+     * expects), and if that does not come back as root, open a plain one. A plain shell is
+     * enough here because nothing this app runs depends on a global mount namespace — the
+     * module writes to its own directory under {@code /data/adb}, and the helper takes the
+     * xtables lock itself; {@code -M} was a Magisk-only convenience, never a requirement.
+     */
     private static Shell openShell() {
+        Shell s = tryShell(true);
+        if (s != null) return s;
+        return tryShell(false);
+    }
+
+    /** One attempt. {@code mountMaster} selects {@code su -M} (Magisk) over a plain {@code su}. */
+    private static Shell tryShell(boolean mountMaster) {
         try {
-            Shell s = Shell.Builder.create()
-                    .setFlags(Shell.FLAG_MOUNT_MASTER)      // global mount namespace, like `su -M`
-                    .setTimeout(OPEN_TIMEOUT_S)
-                    .build();
+            Shell.Builder b = Shell.Builder.create().setTimeout(OPEN_TIMEOUT_S);
+            if (mountMaster) b.setFlags(Shell.FLAG_MOUNT_MASTER);
+            Shell s = b.build();
             if (s.isRoot()) return s;
             closeQuietly(s);                                // libsu fell back to a plain sh
         } catch (RuntimeException ignored) {
+            // Denied, timed out, or the manager refused the flag: the next attempt decides.
         }
         return null;
+    }
+
+    /**
+     * Which root manager answered. Reported by the WebUI's diagnostics and used to explain
+     * a failed start on a device whose manager refuses a flag another manager needs.
+     * Never throws; "none" means no root was granted, "unknown" means granted but unnamed.
+     */
+    static String rootManager() {
+        if (nonRoot) return "none (VpnService mode)";
+        Shell s = null;
+        try {
+            s = acquire();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "none";
+        }
+        if (s == null) return "none";
+        boolean healthy = true;
+        try {
+            Shell.Result r = s.newJob().add(
+                    "kv=$(magisk -V 2>/dev/null); "
+                            + "if [ -n \"$kv\" ]; then echo \"Magisk $kv\"; "
+                            + "elif command -v ksud >/dev/null 2>&1; then echo \"KernelSU $(ksud -V 2>/dev/null)\"; "
+                            + "elif command -v apd >/dev/null 2>&1; then echo \"APatch $(apd -V 2>/dev/null)\"; "
+                            + "else echo unknown; fi").exec();
+            StringBuilder sb = new StringBuilder();
+            for (String line : r.getOut()) {
+                if (sb.length() > 0) sb.append(' ');
+                sb.append(line.trim());
+            }
+            String joined = sb.toString().trim();
+            return joined.isEmpty() ? "unknown" : joined;
+        } catch (Exception e) {
+            healthy = false;
+            return "unknown";
+        } finally {
+            release(s, healthy);
+        }
     }
 
     private static void release(Shell s, boolean healthy) {

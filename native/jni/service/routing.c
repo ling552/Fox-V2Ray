@@ -544,6 +544,24 @@ static int apply_bpf_rules(const cfg_t *c, const char *token)
     return 0;
 }
 
+/* TCP MSS is a property of the path, not a constant. A clamp above
+ * (tun MTU - 40) makes the peer send segments the tun cannot carry: the packet
+ * is fragmented (or dropped, on a device whose tun ignores DF), and every
+ * handshake on that connection pays for the reassembly — the exact shape of
+ * "this app is far slower than the others" on a device with a small MTU.
+ * IPv6 has a 20-byte larger header, so its clamp is 20 lower again. */
+static uint16_t tun_mss(int family_offset)
+{
+    char mv[16];
+    int mtu = 1350;
+    if (settings_query("mtu", mv, sizeof mv) && mv[0]) mtu = atoi(mv);
+    if (mtu < 1280 || mtu > 9000) mtu = 1350;
+    int mss = mtu - 40 - family_offset;
+    if (mss < 536) mss = 536;
+    if (mss > 65495) mss = 65495;
+    return (uint16_t)mss;
+}
+
 int apply_routing_rules(void)
 {
     cfg_t c; load_cfg(&c);
@@ -574,8 +592,8 @@ int apply_routing_rules(void)
         NOP(ipt_insert(t, "PREROUTING", 1, &SPEC(.target = MVT_JUMP, .jump_chain = "HOTSPOT_PREROUTING")));
         g_web_port = webui_port();
         if (g_web_port) web_rules(t, g_web_port, true);        /* remote WebUI stays reachable while the engine runs */
-        /* clamp TCP MSS to avoid fragmentation over the tun */
-        NOP(ipt_insert(t, "FORWARD", 1, &SPEC(.out_if = TUN_NAME, .proto = IPPROTO_TCP, .tcp_flags_mask = 6, .tcp_flags_cmp = 2, .target = MVT_TCPMSS, .mss = 1350)));
+        /* clamp TCP MSS to what the tun can actually carry */
+        NOP(ipt_insert(t, "FORWARD", 1, &SPEC(.out_if = TUN_NAME, .proto = IPPROTO_TCP, .tcp_flags_mask = 6, .tcp_flags_cmp = 2, .target = MVT_TCPMSS, .mss = tun_mss(0))));
         commit(t, "v4 mangle");
     }
     if ((t = begin(AF_INET, "filter"))) {
@@ -620,7 +638,7 @@ int apply_routing_rules(void)
             g_web_port6 = webui_port();
             if (g_web_port6) web_rules(t, g_web_port6, true);   /* the WebUI also listens on :: */
             NOP(ipt_new_chain(t, "HOTSPOT_FORWARD"));
-            NOP(ipt_append(t, "HOTSPOT_FORWARD", &SPEC(.out_if = TUN_NAME, .proto = IPPROTO_TCP, .tcp_flags_mask = 6, .tcp_flags_cmp = 2, .target = MVT_TCPMSS, .mss = 1330)));
+            NOP(ipt_append(t, "HOTSPOT_FORWARD", &SPEC(.out_if = TUN_NAME, .proto = IPPROTO_TCP, .tcp_flags_mask = 6, .tcp_flags_cmp = 2, .target = MVT_TCPMSS, .mss = tun_mss(20))));
             NOP(ipt_insert(t, "FORWARD", 1, &SPEC(.target = MVT_JUMP, .jump_chain = "HOTSPOT_FORWARD")));
             commit(t, "v6 mangle");
         }
@@ -759,7 +777,13 @@ void clear_routing_rules(void)
         drop_chain(t, "OUTPUT", "XRAY_MARK");
         drop_chain(t, "PREROUTING", "HOTSPOT_PREROUTING");
         g_web_port = 0;
+        /* Remove every clamp this build (or an older one) could have left: the one
+         * for the current MTU, and the two hardcoded values earlier builds wrote.
+         * A surviving clamp is not cosmetic: a stale small MSS caps throughput
+         * for as long as the engine keeps running after an MTU change. */
+        NOP(ipt_delete(t, "FORWARD", &SPEC(.out_if = TUN_NAME, .proto = IPPROTO_TCP, .tcp_flags_mask = 6, .tcp_flags_cmp = 2, .target = MVT_TCPMSS, .mss = tun_mss(0))));
         NOP(ipt_delete(t, "FORWARD", &SPEC(.out_if = TUN_NAME, .proto = IPPROTO_TCP, .tcp_flags_mask = 6, .tcp_flags_cmp = 2, .target = MVT_TCPMSS, .mss = 1350)));
+        NOP(ipt_delete(t, "FORWARD", &SPEC(.out_if = TUN_NAME, .proto = IPPROTO_TCP, .tcp_flags_mask = 6, .tcp_flags_cmp = 2, .target = MVT_TCPMSS, .mss = 1330)));
         commit(t, "v4 mangle clear");
     }
     rule_del(AF_INET, 1010, true);          /* by pref: also removes the legacy "fwmark 1" rule of older builds */

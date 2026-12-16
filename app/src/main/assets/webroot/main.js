@@ -4898,6 +4898,8 @@ function _switchTabNow(tabId, evt) {
     } else {
         stopLogAutoRefresh();
     }
+    // The test log belongs to the node list; leaving it closes the log.
+    if (tabId !== 'tab-dashboard') closeTestLog();
 
     // The latency monitor lives exactly as long as its tab is open: started
     // on entry, stopped on exit (re-clicking the current tab changes nothing).
@@ -7521,10 +7523,28 @@ function _logDial(log, target, host) {
     log(host ? `resolve: ${host}` : 'resolve: failed');
 }
 
+let _lastTestLog = null;      // { title, text } of the latest finished category test
+
+// The log belongs to the node list and nowhere else: it carries no meaning on
+// another page, and a dialog that dropped over Traffic or Settings while a test
+// finished was covering a page it had nothing to say about.
+function _onNodePage() {
+    const dash = document.getElementById('tab-dashboard');
+    return !!(dash && dash.classList.contains('active'));
+}
+
 function showTestLog(title, text) {
+    if (!_onNodePage()) return;
     document.getElementById('test-log-title').textContent = title;
     document.getElementById('test-log-body').textContent = text;
     document.getElementById('test-log-overlay').style.display = 'flex';
+}
+
+// Menu entry: the log is pulled up on demand, never pushed at the user.
+function openLastTestLog() {
+    if (!_lastTestLog) { showToast(t('toast_no_test_log'), 'info'); return; }
+    if (!_onNodePage()) { showToast(t('toast_testlog_node_page'), 'info'); return; }
+    showTestLog(_lastTestLog.title, _lastTestLog.text);
 }
 
 function closeTestLog() {
@@ -7570,7 +7590,12 @@ async function runCategoryTest(event, category, mode) {
     if (_runningCategoryTests.has(mode + '\u0000' + category)) return;
     showToast(`${t(_TEST_TOAST_KEY[mode])}${category}...`, 'info');
     const log = await _pingCategory(category, mode);
-    if (log) showTestLog(`${t(_TEST_LOG_MODE_KEY[mode])} - ${category}`, log);
+    if (!log) return;
+    // Stored, not shown: the per-node results are already on the cards and the
+    // full log is one tap away in the menu. Finishing a test must not open a
+    // window on top of whatever page the user moved on to.
+    _lastTestLog = { title: `${t(_TEST_LOG_MODE_KEY[mode])} - ${category}`, text: log };
+    showToast(t('toast_test_done'), 'success');
 }
 
 async function runNodeTest(event, category, nodeId, mode) {

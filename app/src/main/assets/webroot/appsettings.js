@@ -165,6 +165,8 @@
         $('app-bg-dim').value = p.bgDim;
         $('app-bg-pure-row').style.display = has ? '' : 'none';
         $('app-bg-pure').checked = p.bgPure;
+        $('app-bg-panel-row').style.display = has ? '' : 'none';
+        $('app-bg-panel').value = p.bgPanel;
     }
     // Dominant colour: hue histogram weighted by saturation*value; falls back to the mean colour.
     function dominantColor(ctx, w, h) {
@@ -212,7 +214,15 @@
     $('app-bg-remove').addEventListener('click', function () { T.clearImage(); showBgError(false); syncBg(); });
     $('app-bg-theme').addEventListener('change', function () { T.set({ bgTheme: this.checked }); });
     $('app-bg-dim').addEventListener('input', function () { T.set({ bgDim: +this.value }); });
-    $('app-bg-pure').addEventListener('change', function () { T.set({ bgPure: this.checked }); });
+    $('app-bg-pure').addEventListener('change', function () {
+        // Clear wallpaper is the sharp picture plus see-through panels; the
+        // slider starts at 0 there so "clear" means clear, and is left where
+        // the user put it when the switch goes back off.
+        var on = this.checked;
+        T.set(on ? { bgPure: true, bgPanel: 0 } : { bgPure: false });
+        $('app-bg-panel').value = T.get().bgPanel;
+    });
+    $('app-bg-panel').addEventListener('input', function () { T.set({ bgPanel: +this.value }); });
     syncBg();
 
     // ---- country flags: auto lookup after an import (read by main.js through localStorage)

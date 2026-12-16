@@ -1,3 +1,72 @@
+# Fox V2Ray v6.3.6 Release Notes
+
+A test build. Only the third number moves, and nothing here is pushed through the update
+channel — `update.json` still points at v6.3.0.
+
+## Clear wallpaper actually clears the wallpaper
+
+The switch was wired to `backdrop-filter` alone, and the picture was never behind one: the
+wallpaper is painted by `body::before`, and a rule further down that same file styles that
+element with `filter: blur(56px)`. So the frosted look survived at full strength, which is
+why the setting looked like it did nothing. It now sets `filter: none` and `opacity: 1` on
+the wallpaper layer itself, drops the dim wash to nothing, and the panel opacity control
+that replaced the old hardcoded surface alphas starts at 0 in this mode.
+
+Measured on the packaged stylesheet with the class set: `body::before` computes to
+`filter: none`, `opacity: 1`, `body::after` `opacity: 0`.
+
+## Panel opacity: a real 0
+
+New slider under Background image (`bgPanel`, 0–100, stored with the rest of the appearance
+payload). Below 2% the app switches to `bg-panel-clear`: cards, bars, groups, rows and the
+header lose their surface colour and their shadow entirely, so the picture is the
+background; text keeps a thin outline and a soft shadow so a light photo cannot swallow it.
+Menus and dialogs keep a floor — those are read *over* the page, never through it. The same
+two rules exist for the NekoBox cards.
+
+## Node rows: the full per-node menu, and it closes
+
+The overflow menu had three items where the classic list had eight. It now carries what the
+classic menu carries: Edit, Move to subscription, Share, Copy full config, TCPing, Check
+HTTP, Check exit IP, Get flag, Delete (red). Group nodes get Edit/Move/Delete only, since
+the rest do not apply to them.
+
+Second tap on the same ⋮ closes the menu. The kebab stops propagation (the document-level
+closer must not shut it in the tick it opens), which also meant that closer never saw a
+second tap, so the menu could only be dismissed by tapping somewhere else.
+
+## A test log no longer opens by itself
+
+A finished category run called `showTestLog` unconditionally, so a window dropped over
+whatever page the user had moved to — Traffic, Settings — carrying results about a list that
+was not on screen. It now stores the log and says "test finished"; the full log is the
+"Last test log" entry in the subscription menu, and the dialog only opens on the node page.
+Leaving the dashboard closes it.
+
+## Latency: the MSS clamp follows the tun MTU
+
+The clamp was hardcoded to 1350 for IPv4 and 1330 for IPv6 while the tun MTU is a setting
+(default 1350, up to 9000). Raise the MTU and every segment the peer sends is one the tun
+cannot carry: it is fragmented or dropped, and each handshake on that connection pays for
+it. That is what "far slower than other apps" looks like on a device with a large MTU or a
+tunnel underneath. The clamp is now `mtu − 40` for IPv4 and `mtu − 60` for IPv6, floored at
+536. Clearing the rules removes the current value *and* both constants older builds wrote —
+a stale clamp caps throughput for as long as the engine keeps running.
+
+## Root on KernelSU and APatch: no more `su -M`
+
+Every root shell was opened with `Shell.FLAG_MOUNT_MASTER`, which libsu turns into `su -M`.
+That flag is Magisk's: it puts the shell in the global mount namespace. KernelSU's `su` has
+no `-M` and APatch's refuses it, so the request was denied, the pool stayed empty, the app
+concluded "no root" and the root engine was unreachable — on a device that had granted root
+perfectly well. That is the "unusable on some phones" report.
+
+Opening a shell now tries the mount-master form first and falls back to a plain one. A plain
+shell is enough: nothing this app runs needs a global mount namespace — the module writes to
+its own directory under `/data/adb` and the helper takes the xtables lock itself. `-M` was a
+convenience, never a requirement. `RootShell.rootManager()` reports which manager answered
+(Magisk / KernelSU / APatch / unknown) for the log and for the setup screen.
+
 # Fox V2Ray v6.3.5 Release Notes
 
 A test build. Only the third number moves, and nothing here is pushed through the update
