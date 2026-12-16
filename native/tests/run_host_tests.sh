@@ -22,3 +22,5 @@ gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -DMV_XRAY_SHA256="\"$X
 /tmp/test_xray_verify $XV/xray
 gcc -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -DNO_DIGEST -o /tmp/test_xray_verify_nodigest native/tests/test_xray_verify.c $S/xray_verify.c
 /tmp/test_xray_verify_nodigest $XV/xray
+g++ -std=c++17 -Wall -o /tmp/test_tcpingm native/tests/test_tcpingm.cpp native/jni/tcping.cpp
+/tmp/test_tcpingm

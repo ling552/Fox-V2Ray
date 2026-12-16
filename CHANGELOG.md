@@ -1,3 +1,84 @@
+# Fox V2Ray v7.0.0 Release Notes
+
+This is the first **formal** release since v6.3.0. It carries everything the 6.3.x test
+builds brought — the NekoBox layout and its icon fix, the page and latency-run fixes of
+6.3.2, the node overflow menu and clear-wallpaper mode of 6.3.5/6.3.6, the glass blur slider
+and frosted top bar of 6.3.7 — and the connection, latency and scrolling work below.
+`update.json` now points at this release.
+
+## TCPing a whole category: one process instead of one shell script per node
+
+A category TCPing used to be one root-shell script per node, two at a time behind the probe
+gate. Each target paid a bridge round trip and its own timeout, so a hundred unreachable
+nodes cost fifty serialised timeouts and a hundred spawns — the wall-clock time of the test
+was mostly shell overhead, not the network.
+
+`xhuskydg_helper tcpingm <list> [timeout_ms] [concurrency]` now takes the whole list and
+runs up to 16 non-blocking connects at once, each with the same 1000 ms deadline the single
+`tcping` uses, and prints `<id><TAB><ms>` for every target. Same rules as `tcping`: IP
+literals only, root drops to xray's uid before the first socket, addresses of one target
+are tried in order inside its one timeout.
+
+- Category TCPing resolves the targets first (the lookups are cached and shared), splits
+  them into chunks of 64 and sends one helper run per chunk. One trip through the probe
+  gate per chunk instead of one per node.
+- Nodes with a non-TCP handshake (Hysteria / QUIC) keep the per-node path unchanged.
+- A helper that predates `tcpingm` (older module zip) and the remote WebUI — which has no
+  shell — fall back to the old per-node route automatically; nothing breaks on mixed
+  versions.
+- Host test (`native/tests/test_tcpingm.cpp`, wired into `run_host_tests.sh`): 12 targets
+  to an unreachable address finish in 402 ms with the 400 ms timeout — serial would be
+  4.8 s; a listening port answers `>= 1 ms`, a closed port answers `-1`, a bad line is
+  skipped, and address lists are tried in order.
+
+## Switching nodes asks the daemon once, not twice
+
+`applyActiveConfig` ran `proxy_control status` and, if running, a second `proxy_control
+reload` — two root-shell round trips before a node switch took effect. Both are now one
+script (`status`, and `reload` only when it says running, reporting back with a marker);
+`_forceRestart({onlyIfRunning})` likewise. The remote WebUI keeps its two-step path because
+its shell whitelist only forwards single verbs.
+
+## The connect path shares the DNS cache
+
+`resolveOutboundViaSystemDns` was uncached on the connect path: every node switch ran a
+`dnsjson` root-shell lookup for the server domain, up to the 8 s ceiling when the resolver
+was slow. Most subscriptions keep all nodes on one hostname, so the lookup is now shared
+with the short-lived probe cache (30 s TTL, positives only). Switching between nodes of the
+same subscription costs a map hit instead of another lookup.
+
+## Scrolling: off-screen rows and cards are skipped
+
+`.config-item` (classic list) and `.nk-card` (NekoBox cards) now carry
+`content-visibility: auto` with a `contain-intrinsic-size` that matches the real row height
+(41 px and 44 px content boxes → measured 70 px and 66 px with padding and border). Off
+screen rows skip style, layout and paint until they scroll near the viewport. This matters
+most on the NekoBox list, where every card carries a `backdrop-filter`: a hundred of those
+composited at once is what made long subscriptions stutter.
+
+Measured in Chromium on the packaged assets with 150 nodes: the document height does not
+change while scrolling (classic 11088 px before and 11088 px after a 500 px scroll, NekoBox
+11300 px before and after — identical to the same runs with containment switched off), and
+the node menu still hit-tests inside its own box. The intrinsic sizes were set from the
+measured heights on purpose: an estimate that is off (the first attempt claimed 48 px for a
+41 px content box) makes the scrollbar jump by the difference while rows come into view.
+
+## The header loop no longer forces a layout on every frame
+
+The classic collapsing header read `scrollHeight`/`clientHeight` inside its rAF step to
+compute how far the page can travel. Reading `scrollHeight` forces a synchronous layout,
+and the step runs on every frame of a fling. The span is now cached and recomputed only
+when the page actually changes height — on measure, on the body ResizeObserver resync and
+on the tab-swap reset. Scrolling still compacts the bar exactly as before (per-frame `--p`
+reaches 1.000 and `hdr-compact` is set at 500 px).
+
+## NekoBox search: one string test per card
+
+Card search text is built once when the card is created (`dataset.hay`) instead of two
+`querySelector`s plus two `textContent` reads per card per keystroke, and `hidden` is only
+written when it changes. Filtering a full subscription is now a single substring test per
+card.
+
 # Fox V2Ray v6.3.7 Release Notes
 
 A test build. Only the third number moves, and nothing here is pushed through the update

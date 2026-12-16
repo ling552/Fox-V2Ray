@@ -248,12 +248,14 @@
         var row = mk('div', 'nk-card-row');
         var text = mk('div', 'nk-card-text');
         text.addEventListener('click', function () { selectDirectNode(); });
-        text.appendChild(mk('div', 'nk-name', t('builtin_direct_name')));
+        var dName = t('builtin_direct_name'), dMeta = t('builtin_direct_meta');
+        text.appendChild(mk('div', 'nk-name', dName));
         var sub = mk('div', 'nk-sub');
-        sub.appendChild(mk('span', 'nk-proto', t('builtin_direct_meta')));
+        sub.appendChild(mk('span', 'nk-proto', dMeta));
         text.appendChild(sub);
         row.appendChild(text);
         card.appendChild(row);
+        card.dataset.hay = (dName + ' ' + dMeta).toLowerCase();
         S.cards[DIRECT_KEY] = { card: card, ms: null };
         return card;
     }
@@ -280,12 +282,17 @@
 
         var text = mk('div', 'nk-card-text');
         text.addEventListener('click', function () { selectNode(cat, node.id); });
-        text.appendChild(mk('div', 'nk-name', node.name || node.address || node.id));
+        var cName = node.name || node.address || node.id, cProto = protoLabel(node);
+        text.appendChild(mk('div', 'nk-name', cName));
 
         var sub = mk('div', 'nk-sub');
-        sub.appendChild(mk('span', 'nk-proto', protoLabel(node)));
+        sub.appendChild(mk('span', 'nk-proto', cProto));
         text.appendChild(sub);
         row.appendChild(text);
+        // Search text is fixed for the life of the card; building it once here keeps
+        // a keystroke down to one string test per card instead of two queries and a
+        // couple of textContent reads each.
+        card.dataset.hay = (cName + ' ' + cProto).toLowerCase();
 
         // Latency sits to the left of the overflow button, the place the inline
         // action trio used to hold; the trio itself collapsed into that button.
@@ -398,11 +405,16 @@
         for (var i = 0; i < cards.length; i++) {
             var card = cards[i];
             if (!card.dataset.key) continue;
-            if (!q) { card.hidden = false; continue; }
-            var name = card.querySelector('.nk-name');
-            var proto = card.querySelector('.nk-proto');
-            var hay = ((name ? name.textContent : '') + ' ' + (proto ? proto.textContent : '')).toLowerCase();
-            card.hidden = hay.indexOf(q) < 0;
+            if (!q) { if (card.hidden) card.hidden = false; continue; }
+            var hay = card.dataset.hay;
+            if (hay === undefined) {
+                var name = card.querySelector('.nk-name');
+                var proto = card.querySelector('.nk-proto');
+                hay = ((name ? name.textContent : '') + ' ' + (proto ? proto.textContent : '')).toLowerCase();
+                card.dataset.hay = hay;
+            }
+            var hide = hay.indexOf(q) < 0;
+            if (card.hidden !== hide) card.hidden = hide;
         }
     }
 

@@ -209,6 +209,13 @@ html[data-layout="neko"].nk-dash #neko-list {
     background: color-mix(in srgb, var(--md-primary, #006e1c) 10%, var(--md-surface-1, #fff));
 }
 .nk-card[hidden] { display: none; }
+/* Off-screen cards skip style, layout and paint. This matters most here: every
+   card carries a backdrop-filter, and a hundred of those composited at once is
+   what made a long subscription stutter while scrolling. */
+.nk-card {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 44px;
+}
 
 .nk-card-row {
     display: flex;

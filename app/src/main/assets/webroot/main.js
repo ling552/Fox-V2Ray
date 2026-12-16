@@ -727,7 +727,11 @@ async function finalizeConfigDns(inputStr) {
     const hostKeys = s => { try { const c = JSON.parse(s); return Object.keys((c.dns && c.dns.hosts) || {}); } catch (e) { return []; } };
     try {
         const k0 = hostKeys(configStr);
-        const s1 = await resolveOutboundViaSystemDns(configStr);
+        // cache: switching between nodes of one subscription asks for the same server
+        // domain again within seconds. The TTL cache (30 s, positives only) turns
+        // that into a map hit instead of another root-shell dnsjson run before the
+        // engine is reloaded.
+        const s1 = await resolveOutboundViaSystemDns(configStr, { cache: true });
         const s2 = await injectGatewayLocalHosts(s1);
         const k2 = hostKeys(s2);
         const cfg = JSON.parse(s2);
@@ -763,10 +767,16 @@ function _forceRestart(options, onDone) {
         execShell(`${MODDIR}/bin/xhuskydg_helper proxy_control restart`, done);
         return;
     }
-    execShell(`${MODDIR}/bin/xhuskydg_helper proxy_control status`, (status) => {
-        if (status === 'running') execShell(`${MODDIR}/bin/xhuskydg_helper proxy_control restart`, done);
-        else done();
-    });
+    if (window.MV_REMOTE) {
+        execShell(`${MODDIR}/bin/xhuskydg_helper proxy_control status`, (status) => {
+            if (status === 'running') execShell(`${MODDIR}/bin/xhuskydg_helper proxy_control restart`, done);
+            else done();
+        });
+        return;
+    }
+    // One round trip instead of two: the status answer and the restart in one script.
+    const pc = `${MODDIR}/bin/xhuskydg_helper proxy_control`;
+    execShell(`[ "$(${pc} status 2>/dev/null)" = running ] && ${pc} restart; true`, done);
 }
 
 // Two socket options decide how the tunnel feels, and Xray leaves both off:
@@ -855,18 +865,28 @@ function applyActiveConfig(options = {}) {
             _forceRestart(options, onDone);
             return;
         }
-        execShell(`${MODDIR}/bin/xhuskydg_helper proxy_control status`, (status) => {
-            if (status === 'running') {
-                // Node/config changed but nothing that apply_routing_rules
-                // reads did — swap the xray process only, leave the
-                // iptables/policy routing rules exactly as they are.
-                execShell(`${MODDIR}/bin/xhuskydg_helper proxy_control reload`, () => {
+        if (window.MV_REMOTE) {
+            execShell(`${MODDIR}/bin/xhuskydg_helper proxy_control status`, (status) => {
+                if (status === 'running') {
+                    execShell(`${MODDIR}/bin/xhuskydg_helper proxy_control reload`, () => {
+                        hideLoading();
+                        _markStatusPending();
+                    });
+                } else {
                     hideLoading();
-                    _markStatusPending();
-                });
-            } else {
-                hideLoading();
-            }
+                }
+                if (onDone) onDone(true);
+            });
+            return;
+        }
+        // Node/config changed but nothing that apply_routing_rules reads did — swap the
+        // xray process only, leave the iptables/policy routing rules as they are. Ask
+        // and reload in one script: two shells here doubled the wait before a node
+        // switch took effect.
+        const pc = `${MODDIR}/bin/xhuskydg_helper proxy_control`;
+        execShell(`if [ "$(${pc} status 2>/dev/null)" = running ]; then ${pc} reload && echo reloaded; fi`, (out) => {
+            hideLoading();
+            if (String(out || '').trim() === 'reloaded') _markStatusPending();
             if (onDone) onDone(true);
         });
     }));
@@ -7485,23 +7505,31 @@ async function _runIpCheck(node, show, log) {
     }
 }
 
+// Reserves the "newest run" slot of a node and returns the sink that writes its result.
+// A result that arrives for an older run is dropped (see _probeRun), so a finished probe
+// can never overwrite the answer of a newer one.
+function _beginProbeResult(category, nodeId) {
+    const key = _pingKey(category, nodeId);
+    const run = ++_probeRunCounter;
+    _probeRun.set(key, run);
+    const show = (text, color, title) => {
+        if (_probeRun.get(key) === run) _setPingResult(category, nodeId, text, color, title);
+    };
+    show("...", PING_MUTED);
+    return show;
+}
+
 // Runs one test against a node. mode: 'tcp' (TCPing) | 'http' (real delay) | 'ip' (egress IP).
 // opts.fallback: real delay also tries the second URL.
 // Starting a test on a node that is still being tested replaces the older run's result.
 async function _execNodeProbe(node, category, mode, opts = {}) {
-    const key = _pingKey(category, node.id);
-    const run = ++_probeRunCounter;
-    _probeRun.set(key, run);
-    const show = (text, color, title) => {
-        if (_probeRun.get(key) === run) _setPingResult(category, node.id, text, color, title);
-    };
+    const show = _beginProbeResult(category, node.id);
     // Where a probe's log lines go. A category run passes a sink that appends to that
     // node's own buffer; a single-node test has nowhere to put lines and gets a no-op.
     // Every probe path writes through this parameter and never through a bare name:
     // the merged code called `log(...)` directly, that identifier does not exist in
     // this tree, and the first line a probe reached threw before it could report.
     const log = typeof opts.log === 'function' ? opts.log : () => {};
-    show("...", PING_MUTED);
     try {
         if (mode === 'tcp') await _runTcping(node, show, !!opts.fallback, log);
         else if (mode === 'http') await _runRealDelay(node, show, !!opts.fallback, log);
@@ -7558,6 +7586,94 @@ function copyTestLog() {
     );
 }
 
+// A whole-category TCPing is one helper process, not one root-shell script per node.
+// That per-node script was the slow part: every target paid a bridge round trip and the
+// probe gate only let two run at once, so a hundred unreachable nodes cost fifty
+// timeouts and a hundred spawns. `tcpingm` takes the list and runs up to
+// TCPING_BATCH_CONCURRENCY non-blocking connects at once, one timeout each, and prints
+// every answer on one line. Nodes whose handshake is not a plain TCP connect (Hysteria /
+// QUIC) keep the per-node path; a helper that predates tcpingm, and the remote WebUI
+// (which has no shell), fall back to it as well.
+const TCPING_BATCH_CONCURRENCY = 16;
+const TCPING_BATCH_CHUNK = 64;
+let _tcpingBatchSeq = 0;
+
+// Returns Map(index -> ms) for the batch, or null when the helper did not answer in the
+// tcpingm format (an older helper prints its usage and nothing on stdout).
+async function _runTcpingBatch(batch) {
+    const lines = batch.map((t, i) => `${i}\t${t.host}\t${t.port}`).join('\n') + '\n';
+    const file = `${STUB_DIR}/run/nodetest/tcpingm.${Date.now().toString(36)}${(++_tcpingBatchSeq).toString(36)}.txt`;
+    const tmo = TCPING_TIMEOUT_MS;
+    // A chunk of 64 with 16 in flight is at most four timeouts back to back; the shell
+    // ceiling and the gate deadline are sized for that, not for the typical run.
+    const rounds = Math.ceil(TCPING_BATCH_CHUNK / TCPING_BATCH_CONCURRENCY);
+    const wall = Math.ceil(tmo / 1000) * rounds + 5;
+    const cmd = [
+        'umask 077',
+        `mkdir -p ${shQuote(STUB_DIR + '/run/nodetest')} 2>/dev/null`,
+        `printf '%s' ${shQuote(utoa(lines))} | base64 -d > ${shQuote(file)}`,
+        `timeout ${wall} ${shQuote(_probeHelper())} tcpingm ${shQuote(file)} ${tmo} ${TCPING_BATCH_CONCURRENCY} 2>/dev/null`,
+        `rm -f ${shQuote(file)}`
+    ].join('\n');
+    const out = await _probeExec(cmd, wall * 1000 + 1000);
+    const res = new Map();
+    String(out || '').split('\n').forEach(line => {
+        const tab = line.indexOf('\t');
+        if (tab <= 0) return;
+        const i = parseInt(line.slice(0, tab), 10);
+        const ms = parseInt(line.slice(tab + 1), 10);
+        if (!isNaN(i) && !isNaN(ms)) res.set(i, ms);
+    });
+    return res.size ? res : null;
+}
+
+async function _pingCategoryTcp(category, nodes, logs) {
+    const udp = [];
+    const batch = [];
+    // Resolution stays per node: the lookups are cached and shared, and a target without
+    // an address has nothing to time.
+    await parallelWithLimit(nodes.map((node, i) => ({ node, buf: logs[i] })), NODE_TEST_CONCURRENCY,
+        async ({ node, buf }) => {
+            const show = _beginProbeResult(category, node.id);
+            let baseCfgStr, target;
+            try {
+                baseCfgStr = _resolveNodeConfigStr(node);
+                target = _nodeProbeTarget(JSON.parse(baseCfgStr));
+            } catch (e) {
+                buf.push(`error: ${e && e.message || e}`);
+                show("?", PING_RED);
+                return;
+            }
+            if (!target) { show("N/A", PING_MUTED); return; }
+            if (target.udp) { udp.push({ node, buf }); return; }
+            const host = await _resolveDialHosts(baseCfgStr, target);
+            _logDial(buf, target, host);
+            if (!host) { show("?", PING_RED); return; }
+            batch.push({ node, buf, host, port: target.port, show });
+        });
+
+    const perNode = (list) => parallelWithLimit(list, TCPING_CONCURRENCY, ({ node, buf }) =>
+        _execNodeProbe(node, category, 'tcp', { fallback: false, log: (l) => buf.push(l) }));
+
+    if (batch.length && !window.MV_REMOTE) {
+        let i = 0;
+        for (; i < batch.length; i += TCPING_BATCH_CHUNK) {
+            const chunk = batch.slice(i, i + TCPING_BATCH_CHUNK);
+            const res = await _runTcpingBatch(chunk);
+            if (!res) break;                      // older helper: per-node fallback for the rest
+            chunk.forEach((t, k) => {
+                const ms = res.has(k) ? res.get(k) : -1;
+                t.buf.push(`tcping: ${ms >= 0 ? ms + 'ms' : 'failed'}`);
+                if (ms >= 0) t.show(`${ms}ms`, PING_GREEN); else t.show("?", PING_RED);
+            });
+        }
+        if (i < batch.length) await perNode(batch.slice(i));
+    } else if (batch.length) {
+        await perNode(batch);
+    }
+    if (udp.length) await perNode(udp);
+}
+
 // Whole category. A category already running the same test is left alone.
 async function _pingCategory(category, mode) {
     const catData = profiles[category];
@@ -7572,11 +7688,15 @@ async function _pingCategory(category, mode) {
         const logs = nodes.map(n => [`[${n.remark || n.name || n.id}]`]);
         // Each node writes into its own buffer (the probe appends through a sink, so
         // concurrent tests cannot interleave their lines).
-        await parallelWithLimit(nodes.map((node, i) => ({ node, buf: logs[i] })), limit,
-            ({ node, buf }) => _execNodeProbe(node, category, mode, {
-                fallback: false,
-                log: (line) => buf.push(line)
-            }));
+        if (mode === 'tcp') {
+            await _pingCategoryTcp(category, nodes, logs);
+        } else {
+            await parallelWithLimit(nodes.map((node, i) => ({ node, buf: logs[i] })), limit,
+                ({ node, buf }) => _execNodeProbe(node, category, mode, {
+                    fallback: false,
+                    log: (line) => buf.push(line)
+                }));
+        }
         return logs.map(l => l.join('\n')).join('\n\n');
     } finally {
         _runningCategoryTests.delete(guard);
@@ -10384,13 +10504,21 @@ window.checkDeepLink = checkDeepLink;
     // body as padding while the header loses exactly the same amount, so this
     // number does not move while the bar compresses: it is the page's real
     // room, not a guess at how far the finger went.
-    function scrollSpan() {
+    // Cached until the page's layout changes. Reading scrollHeight forces a
+    // synchronous layout, and this runs on every frame of a fling: on a long node
+    // list that read was a large part of the jank the header loop was blamed for.
+    var spanCache = -1;
+    function readSpan() {
         var d = document.documentElement;
         var span = (d.scrollHeight || 0) - (d.clientHeight || 0);
         if (!(span > 0) && document.body) {
             span = (document.body.scrollHeight || 0) - (d.clientHeight || 0);
         }
         return span > 0 ? span : 0;
+    }
+    function scrollSpan() {
+        if (spanCache < 0) spanCache = readSpan();
+        return spanCache;
     }
 
     // Away from the home page the pair is already docked. Those pages open on
@@ -10494,6 +10622,7 @@ window.checkDeepLink = checkDeepLink;
 
     function measure() {
         if (!header || !actions || !slot || !badge) return;
+        spanCache = -1;
         var root = document.documentElement;
         // Read the compact metrics with the bar at rest, so a resize while the
         // page is scrolled still measures the expanded layout.
@@ -10622,6 +10751,7 @@ window.checkDeepLink = checkDeepLink;
     // Every tab has its own height, so the compression has to be re-read after
     // the page swaps content under a scroll position that did not move.
     window.mvHeaderResync = function () {
+        spanCache = -1;                  // the page under the bar may have changed height
         applyP(scrollP());
         pairGuard();
     };
@@ -10631,6 +10761,7 @@ window.checkDeepLink = checkDeepLink;
     // it was sliding on its own for a moment after every tab change.
     window.mvHeaderReset = function () {
         if (raf) { cancelAnimationFrame(raf); raf = 0; }
+        spanCache = -1;
         var target = scrollP();
         curP = target;
         applyP(target);

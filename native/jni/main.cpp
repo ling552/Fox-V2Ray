@@ -20,6 +20,8 @@ int run_obsprobe(int argc, char* argv[]);
 int run_proxy_control(int argc, char* argv[]);
 // Implemented in tcping.cpp (TCP handshake time; node "TCPing" test and the real-delay pre-check).
 int run_tcping(int argc, char* argv[]);
+// Implemented in tcping.cpp as well: a whole list of handshakes in one process (category TCPing).
+int run_tcpingm(int argc, char* argv[]);
 // Implemented in quicping.cpp (one QUIC handshake to a Hysteria2 server, run as xray's uid so it leaves directly).
 int run_quicping(int argc, char* argv[]);
 // Implemented in randport.cpp (prints a free loopback "A:B", A in 127.16.0.0/12, B in 1024-65535).
@@ -29,7 +31,7 @@ int run_get_randport(int argc, char* argv[]);
 extern "C" int run_curl(int argc, char* argv[]);
 
 static void print_usage(const char* prog) {
-    std::cerr << "Usage: " << prog << " <service|proxy_control|openxtun|dnsjson|vpnrun|obsprobe|tcping|quicping|runas|get_randport|curl> [args...]\n"
+    std::cerr << "Usage: " << prog << " <service|proxy_control|openxtun|dnsjson|vpnrun|obsprobe|tcping|tcpingm|quicping|runas|get_randport|curl> [args...]\n"
               << "  " << prog << " service -m <MODDIR> [-f]\n"
               << "  " << prog << " proxy_control <start|stop|restart|reload|status|reapply|...>\n"
               << "  " << prog << " openxtun [--uid N] [--gid N] <tun_name> <xray_cmd> [args...]\n"
@@ -37,6 +39,7 @@ static void print_usage(const char* prog) {
               << "  " << prog << " vpnrun <abstract-socket-name> <program> [args...]\n"
               << "  " << prog << " obsprobe <ipv4:port> <timeout_ms> <tag> [<tag>...]\n"
               << "  " << prog << " tcping <host[,host...]> <port> [timeout_ms]\n"
+              << "  " << prog << " tcpingm <list-file> [timeout_ms] [concurrency]   (one <id>\\t<hosts>\\t<port> per line)\n"
               << "  " << prog << " quicping <host> <port> <timeout_ms> [sni]\n"
               << "  " << prog << " get_randport   (prints an unbound A:B, A in 127.16.0.0/12, B in 1024-65535)\n"
               << "  " << prog << " curl [curl args...]   (full curl tool: HTTP/1-3, TLS via BoringSSL)\n";
@@ -46,7 +49,7 @@ static void print_usage(const char* prog) {
 // BusyBox-style: when argv[0]'s basename is a subcommand name, that subcommand runs and every
 // argument belongs to it.
 static bool is_applet_name(const std::string& n) {
-    static const char* const names[] = {"curl", "tcping", "quicping", "dnsjson", "obsprobe", "vpnrun",
+    static const char* const names[] = {"curl", "tcping", "tcpingm", "quicping", "dnsjson", "obsprobe", "vpnrun",
                                         "openxtun", "proxy_control", "service", "get_randport"};
     for (const char* a : names) if (n == a) return true;
     return false;
@@ -119,6 +122,8 @@ int main(int argc, char* argv[]) {
         return run_runas(sub_argc, sub_argv.data());
     } else if (subcmd == "tcping") {
         return run_tcping(sub_argc, sub_argv.data());
+    } else if (subcmd == "tcpingm") {
+        return run_tcpingm(sub_argc, sub_argv.data());
     } else if (subcmd == "quicping") {
         return run_quicping(sub_argc, sub_argv.data());
     } else if (subcmd == "get_randport") {

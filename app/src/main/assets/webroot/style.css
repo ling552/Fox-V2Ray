@@ -736,6 +736,14 @@ textarea::placeholder { color: var(--md-outline); }
 
 .config-item:last-child { border-bottom: none; }
 
+/* Rows that are off screen skip style, layout and paint until they are scrolled
+   near the viewport; the remembered size (auto) keeps the scrollbar exact, so a
+   subscription with hundreds of nodes scrolls as cheaply as a short one. */
+.config-item {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 41px;
+}
+
 .config-item::before {
     content: '';
     position: absolute;
