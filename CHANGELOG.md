@@ -1,3 +1,79 @@
+# Fox V2Ray v7.0.1 Release Notes
+
+A test build on top of v7.0.0. Only the third number moves, and `update.json` still points
+at v7.0.0 — a pre-release is not offered through the update channel.
+
+## Category TCPing: the whole subscription finished on "..." and nothing else
+
+v7.0.0 rewrote a category TCPing as a batched helper call, and the rewrite passed the
+node's dial-log through the wrong door:
+
+    _logDial(log, target, host) { log(...); ... }
+    ...
+    _logDial(buf, target, host);        // buf is an array, not a sink
+
+`buf` is the node's log array. `log(...)` on an array throws `TypeError: log is not a
+function`, and it threw on the first node that had an address resolved — which rejected the
+whole `_pingCategoryTcp` promise. `runCategoryTest` had no handler, so the rows the run had
+touched stayed on "..." and the run was simply gone; tapping the menu entry again started,
+and lost, another run. A single-node test goes through `_runTcping`, which passes a real
+sink, so single nodes kept answering. The one-line fix is `_logDial((line) => buf.push(line), ...)`.
+
+The run also got three guards so a failure like that can never look like a hang again:
+
+- `runCategoryTest` catches a failed run, settles the rows it had left on "..." to "?" and
+  says so in a toast (new string in all five languages).
+- The per-node fallback (helper without `tcpingm`) times the address the resolve stage
+  already produced — one `tcping` call per node instead of re-entering the probe plumbing.
+- When the batch could not be answered by any helper, the first node's log gets the reason
+  (`tcpingm: no output`, or the helper's own stderr line), so "last test log" says why the
+  run fell back.
+
+## A category run no longer queues behind its own DNS lookups
+
+Resolving a subscription's server domains and running the batch both go through the probe
+gate (the root shell pool). With one domain per node, a slow resolver filled the gate with
+lookups first and the batch — the one call that produces the answers — sat behind all of
+them.
+
+- The gate is three slots with five shells in the pool, and has an urgent queue: the batch
+  and the handshakes go first, DNS lookups wait.
+- The resolve stage has a budget (8 s plus 120 ms per node, capped at 30 s). A healthy
+  lookup is ~0.2 s and a healthy run never reaches it; a resolver that does not answer gets
+  its remaining nodes marked "?" (tooltip: DNS lookup did not answer in time) instead of
+  holding the list on "..." for minutes. Literal IP nodes never wait on it.
+- `dnsjson` runs with `timeout 4` (was 6), so an unanswered lookup releases its shell
+  sooner.
+
+## The batch tries both helpers
+
+`tcpingm` was invoked through the APK's own helper only (`ksu.nativeHelper`), while the
+single-node handshake uses `/data/adb/modules/.../bin/xhuskydg_helper`. A root manager's su
+context may refuse to execute the APK's file — plain app data under `/data/app` — so on
+such a device the batch failed silently while single nodes worked. The batch now tries the
+module helper first (the proven-executable path) and the APK helper second; `quicping`
+does the same, so a Hysteria2 node whose APK helper cannot be executed still gets its QUIC
+handshake number instead of falling back to the slow tunnel probe.
+
+## Verified in a real browser against the packaged files
+
+A simulated device bridge (the page's own JS, its own page, a `ksu` stub that answers the
+probe shells with delays and timeouts) ran a whole-category TCPing on 150-node
+subscriptions:
+
+| Case | Result |
+| --- | --- |
+| 150 nodes, domains, fast DNS | all 150 get a number in 3.8 s (3 batch calls) |
+| 150 nodes, IP literal | all 150 in 0.6 s (3 batch calls) |
+| module helper refuses `tcpingm`, APK helper works | all 150 in 3.8 s (2 attempts per chunk) |
+| no helper can do `tcpingm` | all 150 by per-node `tcping` in 2.3 s; log says `tcpingm: no output` |
+| dead DNS, 100 domains | all 100 settle on "?" in 20 s (was: never) |
+| slow DNS (380 ms), 150 domains | all 150 in 19.7 s |
+| exception injected mid-run | touched rows become "?", toast "Test interrupted", no unhandled rejection |
+
+NekoBox layout checked as well: the cards' latency spans are filled by both the batch and
+the fallback. `main.js` / `i18n.js` parse; five languages at 1015 keys each, no gaps.
+
 # Fox V2Ray v7.0.0 Release Notes
 
 This is the first **formal** release since v6.3.0. It carries everything the 6.3.x test

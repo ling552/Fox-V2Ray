@@ -138,14 +138,17 @@ function execShellAsync(cmd, timeoutMs) {
 // through this gate. A whole-category run issues hundreds of these at once and the bridge
 // serves them over a handful of long-lived root shells: ungated, the batch sat in front of
 // everything the page itself polls (status badge, traffic counters, the latency tick), so
-// the screen stopped updating for as long as the run lasted and read as frozen. Two at a
-// time keeps a batch moving and always leaves a shell free for the screen.
-const PROBE_EXEC_CONCURRENCY = 2;
+// the screen stopped updating for as long as the run lasted and read as frozen. Three at a
+// time with the five-shell pool still leaves two shells for the screen, and the queue is
+// split: a whole-category TCPing is one urgent call that must never sit behind the hundred
+// DNS lookups the same run has queued.
+const PROBE_EXEC_CONCURRENCY = 3;
 const PROBE_EXEC_TIMEOUT_MS = 25000;
 let _probeExecActive = 0;
 const _probeExecQueue = [];
+const _probeExecUrgent = [];       // handshakes / the batch: first out of the gate
 
-function _probeExec(cmd, timeoutMs) {
+function _probeExec(cmd, timeoutMs, urgent) {
     return new Promise((resolve) => {
         const run = () => {
             _probeExecActive++;
@@ -160,14 +163,14 @@ function _probeExec(cmd, timeoutMs) {
                 settled = true;
                 clearTimeout(watchdog);
                 _probeExecActive--;
-                const next = _probeExecQueue.shift();
+                const next = _probeExecUrgent.shift() || _probeExecQueue.shift();
                 if (next) next();
                 resolve(out || '');
             }
             execShellAsync(cmd, limit).then(finish, () => finish(''));
         };
         if (_probeExecActive < PROBE_EXEC_CONCURRENCY) run();
-        else _probeExecQueue.push(run);
+        else (urgent ? _probeExecUrgent : _probeExecQueue).push(run);
     });
 }
 // ---------------------------------------------------------------------------
@@ -588,8 +591,10 @@ function _dnsjsonQuery(domain, server) {
         if (_isReservedLocalName(domain)) return resolve([]);   // never ask system DNS for these
         // Same gate as the rest of the probe path, plus a deadline: a resolver that never
         // answers must not sit on one of the few root shells the whole UI shares.
-        _probeExec(`timeout 6 ${shQuote(MODDIR + '/bin/xhuskydg_helper')} dnsjson ` +
-            `${shQuote(domain)} ${shQuote(server)}`, 10000).then((out) => {
+        // Four seconds: a resolver that has not answered by then is not going to, and
+        // every second it holds the gate is a second the rest of the run waits.
+        _probeExec(`timeout 4 ${shQuote(MODDIR + '/bin/xhuskydg_helper')} dnsjson ` +
+            `${shQuote(domain)} ${shQuote(server)}`, 6000).then((out) => {
             try {
                 const j = JSON.parse(out);
                 if (!j || j.error) return resolve([]);
@@ -7160,7 +7165,7 @@ async function _resolveDialHosts(baseCfgStr, target) {
 async function _tcpPing(host, port, timeoutMs = TCPING_TIMEOUT_MS) {
     const out = await _probeExec(
         `timeout ${Math.ceil(timeoutMs / 1000) + 4} ${shQuote(MODDIR + '/bin/xhuskydg_helper')} ` +
-        `tcping ${shQuote(host)} ${port} ${timeoutMs} 2>/dev/null`
+        `tcping ${shQuote(host)} ${port} ${timeoutMs} 2>/dev/null`, 0, true
     );
     const ms = parseInt(out.split('\n').pop(), 10);
     return isNaN(ms) ? -1 : ms;
@@ -7325,17 +7330,33 @@ function _restorePingResult(span, category, nodeId) {
 // Obfs (salamander/gecko) wraps every packet, so those nodes - and a module whose
 // helper predates quicping - return -1 and the caller falls back to the observatory
 // probe through the tunnel.
-// The helper to probe with. The APK's own copy is always the build this page came
+// The helpers to probe with. The APK's own copy is always the build this page came
 // from; /data/adb/modules/.../bin/xhuskydg_helper changes only when the module zip is
-// flashed, so a new APK alone would otherwise still run the old subcommands.
-function _probeHelper() {
+// flashed, so a new APK alone would otherwise still run the old subcommands. Which of
+// the two can be executed from the root shell is the device's call — the one under
+// /data/app is plain app data, and a root manager's su context may refuse to exec it —
+// so the callers try them in turn instead of trusting one. The module's helper is the
+// one the single-node probe already runs, and it has to come first for the batch: it is
+// the proven-executable path.
+function _probeHelperPaths() {
+    const out = [];
     try {
         if (typeof ksu !== 'undefined' && typeof ksu.nativeHelper === 'function') {
             const own = String(ksu.nativeHelper() || '');
-            if (own) return own;
+            if (own) out.push(own);
         }
     } catch (e) { /* bridge missing (desktop preview): fall through */ }
-    return MODDIR + '/bin/xhuskydg_helper';
+    const mod = MODDIR + '/bin/xhuskydg_helper';
+    if (out.indexOf(mod) < 0) out.push(mod);
+    return out;
+}
+function _probeHelper() { return _probeHelperPaths()[0]; }
+// Module helper first: it lives in /data/adb, the shell has been executing it all along.
+function _tcpingHelpers() {
+    const mod = MODDIR + '/bin/xhuskydg_helper';
+    const out = [mod];
+    _probeHelperPaths().forEach(h => { if (out.indexOf(h) < 0) out.push(h); });
+    return out;
 }
 
 async function _hy2QuicPing(cfg) {
@@ -7354,11 +7375,16 @@ async function _hy2QuicPing(cfg) {
     // bypass it) and then does one QUIC handshake, so in root mode the probe leaves
     // through the real interface instead of measuring the tunnel. A helper without
     // the subcommand prints to stderr and exits non-zero: -1, then fallback.
-    const out = await _probeExec(
-        `timeout 14 ${shQuote(_probeHelper())} quicping ` +
-        `${shQuote(addr)} ${port} 9000 ${shQuote(sni)} 2>/dev/null`);
-    const ms = parseInt(String(out || '').trim(), 10);
-    return (isFinite(ms) && ms > 0 && ms < 60000) ? ms : -1;
+    // Both copies are tried: an APK helper the su context refuses to execute fails
+    // instantly (nothing on stdout), and the module's copy answers instead.
+    for (const helper of _probeHelperPaths()) {
+        const out = await _probeExec(
+            `timeout 14 ${shQuote(helper)} quicping ` +
+            `${shQuote(addr)} ${port} 9000 ${shQuote(sni)} 2>/dev/null`, 0, true);
+        const ms = parseInt(String(out || '').trim(), 10);
+        if (isFinite(ms) && ms > 0 && ms < 60000) return ms;
+    }
+    return -1;
 }
 
 // TCPing: one handshake to the node's server. A UDP/QUIC transport (Hysteria2,
@@ -7597,10 +7623,23 @@ function copyTestLog() {
 const TCPING_BATCH_CONCURRENCY = 16;
 const TCPING_BATCH_CHUNK = 64;
 let _tcpingBatchSeq = 0;
+// How long a whole category may spend resolving server domains before the rest of the
+// nodes give up and report "?": a base plus a per-node allowance (a healthy lookup is
+// about 0.2 s), capped. Sized so a normal run never reaches it — it only stops a dead
+// resolver from holding the list on "..." for minutes.
+const TCPING_RESOLVE_BUDGET_MS = 8000;
+const TCPING_RESOLVE_BUDGET_PER_NODE = 120;
+const TCPING_RESOLVE_BUDGET_MAX_MS = 30000;
 
-// Returns Map(index -> ms) for the batch, or null when the helper did not answer in the
-// tcpingm format (an older helper prints its usage and nothing on stdout).
-async function _runTcpingBatch(batch) {
+// Why the last batch came back empty. Kept for the per-node test log: a category run
+// that has to fall back to per-node handshakes leaves this line in the log so the
+// reason (a helper that cannot be executed under su, a module too old to know
+// tcpingm) is readable instead of guessed.
+let _tcpingBatchNote = '';
+
+// One helper, one chunk. Returns { res: Map(index -> ms) } on success or { note } when
+// this helper did not answer in the tcpingm format.
+async function _tcpingBatchOnce(batch, helper) {
     const lines = batch.map((t, i) => `${i}\t${t.host}\t${t.port}`).join('\n') + '\n';
     const file = `${STUB_DIR}/run/nodetest/tcpingm.${Date.now().toString(36)}${(++_tcpingBatchSeq).toString(36)}.txt`;
     const tmo = TCPING_TIMEOUT_MS;
@@ -7612,26 +7651,55 @@ async function _runTcpingBatch(batch) {
         'umask 077',
         `mkdir -p ${shQuote(STUB_DIR + '/run/nodetest')} 2>/dev/null`,
         `printf '%s' ${shQuote(utoa(lines))} | base64 -d > ${shQuote(file)}`,
-        `timeout ${wall} ${shQuote(_probeHelper())} tcpingm ${shQuote(file)} ${tmo} ${TCPING_BATCH_CONCURRENCY} 2>/dev/null`,
+        // stderr is kept (2>&1): the usage line of an old helper, or su's "permission
+        // denied", is the only explanation a failed batch has.
+        `timeout ${wall} ${shQuote(helper)} tcpingm ${shQuote(file)} ${tmo} ${TCPING_BATCH_CONCURRENCY} 2>&1`,
         `rm -f ${shQuote(file)}`
     ].join('\n');
-    const out = await _probeExec(cmd, wall * 1000 + 1000);
+    // Urgent: the batch is one call with a deadline, and it must not queue behind the
+    // DNS lookups the same run has just piled onto the gate.
+    const out = await _probeExec(cmd, wall * 1000 + 1000, true);
     const res = new Map();
+    let note = '';
     String(out || '').split('\n').forEach(line => {
-        const tab = line.indexOf('\t');
-        if (tab <= 0) return;
-        const i = parseInt(line.slice(0, tab), 10);
-        const ms = parseInt(line.slice(tab + 1), 10);
-        if (!isNaN(i) && !isNaN(ms)) res.set(i, ms);
+        const m = /^\s*(\d+)\t(-?\d+)\s*$/.exec(line);
+        if (m) { res.set(parseInt(m[1], 10), parseInt(m[2], 10)); return; }
+        const t = line.trim();
+        if (t && note.length < 240) note += (note ? ' | ' : '') + t.slice(0, 160);
     });
-    return res.size ? res : null;
+    return res.size ? { res } : { note };
+}
+
+// Returns Map(index -> ms) for the batch, or null when no helper on this device can do
+// tcpingm (an old module, an APK helper the shell is not allowed to run, the remote
+// WebUI). Callers then fall back to per-node handshakes.
+async function _runTcpingBatch(batch) {
+    _tcpingBatchNote = '';
+    for (const helper of _tcpingHelpers()) {
+        const r = await _tcpingBatchOnce(batch, helper);
+        if (r.res) return r.res;
+        if (!_tcpingBatchNote && r.note) {
+            const base = String(helper).split('/').pop();
+            _tcpingBatchNote = `${base}: ${r.note}`;
+        }
+    }
+    if (!_tcpingBatchNote) _tcpingBatchNote = 'no output';
+    return null;
 }
 
 async function _pingCategoryTcp(category, nodes, logs) {
     const udp = [];
     const batch = [];
-    // Resolution stays per node: the lookups are cached and shared, and a target without
-    // an address has nothing to time.
+    // The resolve stage is per node (the lookups are cached and shared), and it is the
+    // stage that used to stall a whole run: every lookup is a root-shell call through
+    // the probe gate, a resolver that does not answer makes each of them sit out its
+    // timeout, and a subscription with one domain per node put a hundred of those in
+    // front of the batch. Two bounds keep the run moving whatever DNS does: the stage
+    // gets a budget sized by the node count, after which the outstanding nodes report
+    // "?" instead of holding everyone, and the batch itself is urgent on the gate.
+    const budget = Math.min(TCPING_RESOLVE_BUDGET_MAX_MS,
+        TCPING_RESOLVE_BUDGET_MS + nodes.length * TCPING_RESOLVE_BUDGET_PER_NODE);
+    const stageEnds = Date.now() + budget;
     await parallelWithLimit(nodes.map((node, i) => ({ node, buf: logs[i] })), NODE_TEST_CONCURRENCY,
         async ({ node, buf }) => {
             const show = _beginProbeResult(category, node.id);
@@ -7646,8 +7714,21 @@ async function _pingCategoryTcp(category, nodes, logs) {
             }
             if (!target) { show("N/A", PING_MUTED); return; }
             if (target.udp) { udp.push({ node, buf }); return; }
+            // A literal address is its own answer — no lookup, no waiting, whatever the
+            // clock says.
+            const literal = typeof isIpAddr === 'function' && isIpAddr(target.host);
+            if (!literal && !_isReservedLocalName(target.host) && Date.now() > stageEnds) {
+                buf.push('dns: skipped, the lookup stage ran out of time');
+                show("?", PING_RED, t('ping_dns_timeout'));
+                return;
+            }
             const host = await _resolveDialHosts(baseCfgStr, target);
-            _logDial(buf, target, host);
+            // _logDial writes through a sink function; a category run's sink is the
+            // node's own log array. Passing the array itself threw "log is not a
+            // function" here, which rejected the whole run on its first resolved node
+            // — every node stayed on "..." for good and a single-node test, which goes
+            // through _runTcping's `log` callback, kept working.
+            _logDial((line) => buf.push(line), target, host);
             if (!host) { show("?", PING_RED); return; }
             batch.push({ node, buf, host, port: target.port, show });
         });
@@ -7655,23 +7736,45 @@ async function _pingCategoryTcp(category, nodes, logs) {
     const perNode = (list) => parallelWithLimit(list, TCPING_CONCURRENCY, ({ node, buf }) =>
         _execNodeProbe(node, category, 'tcp', { fallback: false, log: (l) => buf.push(l) }));
 
+    // The fallback handshake. The address is already known (the resolve stage ran), so
+    // this is one `tcping` call and nothing else — no second lookup, no re-entering the
+    // per-node probe plumbing, and no second "..." write.
+    const perNodeDirect = (list) => parallelWithLimit(list, TCPING_CONCURRENCY, async (t) => {
+        const ms = await _tcpPing(t.host, t.port, TCPING_TIMEOUT_MS);
+        t.buf.push(`tcping: ${ms >= 0 ? ms + 'ms' : 'failed'}`);
+        if (ms >= 0) t.show(`${ms}ms`, PING_GREEN); else t.show("?", PING_RED);
+    });
+
     if (batch.length && !window.MV_REMOTE) {
         let i = 0;
         for (; i < batch.length; i += TCPING_BATCH_CHUNK) {
             const chunk = batch.slice(i, i + TCPING_BATCH_CHUNK);
             const res = await _runTcpingBatch(chunk);
-            if (!res) break;                      // older helper: per-node fallback for the rest
+            if (!res) break;                      // no helper can do tcpingm here
             chunk.forEach((t, k) => {
                 const ms = res.has(k) ? res.get(k) : -1;
                 t.buf.push(`tcping: ${ms >= 0 ? ms + 'ms' : 'failed'}`);
                 if (ms >= 0) t.show(`${ms}ms`, PING_GREEN); else t.show("?", PING_RED);
             });
         }
-        if (i < batch.length) await perNode(batch.slice(i));
+        if (i < batch.length) {
+            if (batch[i] && _tcpingBatchNote) batch[i].buf.push(`tcpingm: ${_tcpingBatchNote}`);
+            await perNodeDirect(batch.slice(i));
+        }
     } else if (batch.length) {
-        await perNode(batch);
+        await perNodeDirect(batch);
     }
     if (udp.length) await perNode(udp);
+}
+
+// Rows a run had set to "..." before it died: settle them as failed.
+function _failPendingResults(category) {
+    const prefix = category + '\u0000';
+    const ids = [];
+    _probeResults.forEach((r, key) => {
+        if (r && r.text === '...' && key.indexOf(prefix) === 0) ids.push(key.slice(prefix.length));
+    });
+    ids.forEach(id => _setPingResult(category, id, "?", PING_RED));
 }
 
 // Whole category. A category already running the same test is left alone.
@@ -7709,7 +7812,17 @@ async function runCategoryTest(event, category, mode) {
     closeAllMenus();
     if (_runningCategoryTests.has(mode + '\u0000' + category)) return;
     showToast(`${t(_TEST_TOAST_KEY[mode])}${category}...`, 'info');
-    const log = await _pingCategory(category, mode);
+    let log;
+    try {
+        log = await _pingCategory(category, mode);
+    } catch (e) {
+        // Whatever broke, nothing may leave the list stuck on "..." with the run
+        // gone and no way to tell: mark the rows the run had touched and say so.
+        console.warn('[test] category run failed', e);
+        _failPendingResults(category);
+        showToast(t('toast_test_failed'), 'error');
+        return;
+    }
     if (!log) return;
     // Stored, not shown: the per-node results are already on the cards and the
     // full log is one tap away in the menu. Finishing a test must not open a
