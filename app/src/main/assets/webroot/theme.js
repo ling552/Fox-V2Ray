@@ -231,10 +231,11 @@
         var blurPx = 4 + prefs.bgBlur * 0.35;
         root.style.setProperty('--mv-glass-blur', Math.round(blurPx * 10) / 10 + 'px');
         // Wallpaper: cards turn translucent so the picture shows through; --mv-bg-dim darkens/lightens it.
-        // bgPure (clear wallpaper) shows the picture itself sharp: the 56 px
-        // filter on the wallpaper layer and the dim wash are switched off. It no
-        // longer touches the panel opacity: clear wallpaper means the picture is
-        // clear, not the interface. Panels follow the sliders like everywhere else.
+        // bgPure (clear wallpaper) shows the picture itself sharp: the wash layer
+        // goes to alpha 0 (the picture is painted on the canvas, no filter, no
+        // blur - see html.has-bg in style.css). It no longer touches the panel
+        // opacity: clear wallpaper means the picture is clear, not the interface.
+        // Panels follow the sliders like everywhere else.
         var pure = bgOn && prefs.bgPure;
         // Panel opacity is the one control over how much the cards, bars and
         // menus sit between the picture and the text. The same curve applies in
@@ -246,7 +247,9 @@
                 root.style.setProperty(k, 'rgba(' + hexToRgb(r.scheme[k]).join(',') + ',' + surf + ')');
             });
             root.style.setProperty('--mv-bg-image', 'url("' + img + '")');
-            root.style.setProperty('--mv-bg-dim', 'rgba(' + hexToRgb(r.scheme['--md-surface']).join(',') + ',' + (prefs.bgDim / 100) + ')');
+            // Clear wallpaper: the wash layer on the canvas goes to alpha 0, so the
+            // picture is the file as it was (see html.has-bg in style.css).
+            root.style.setProperty('--mv-bg-dim', 'rgba(' + hexToRgb(r.scheme['--md-surface']).join(',') + ',' + (pure ? 0 : prefs.bgDim / 100) + ')');
             root.style.setProperty('--mv-surface-glass', 'rgba(' + hexToRgb(r.scheme['--md-surface']).join(',') + ',' + (0.6 * (0.4 + 0.6 * panel)) + ')');
         } else {
             ['--mv-bg-image', '--mv-bg-dim', '--mv-surface-glass'].forEach(function (k) { root.style.removeProperty(k); });

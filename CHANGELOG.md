@@ -1,3 +1,48 @@
+# Fox V2Ray v7.0.2 Release Notes
+
+A test build on top of v7.0.1. Only the third number moves, and `update.json` still
+points at v7.0.0 — a pre-release is not offered through the update channel.
+
+## Classic layout: black background behind the cards
+
+In the classic layout the page behind the cards could come out solid black instead of the
+wallpaper. The picture was painted by `body::before` — a fixed, full-screen pseudo-element
+at `z-index: -2` — and that same pseudo-element also carries the ambient mesh's
+`filter: blur(56px)` and `opacity: .62` from the rule further down the sheet, because the
+wallpaper rule never cleared them. A full-screen filtered layer is exactly what an Android
+WebView's GPU path can fail to rasterise, and when it does the layer draws as black while
+the composited layers above it (the glass header, the glass cards, the bottom dock) still
+paint. The classic layout is where it showed: its header is `position: sticky` with a
+`backdrop-filter`, the cards are glass, and everything between them sat on that one
+filtered layer.
+
+The wallpaper is now the root element's own background:
+
+    html.has-bg {
+        background-image:
+            linear-gradient(var(--mv-bg-dim), var(--mv-bg-dim)),   /* the wash */
+            var(--mv-bg-image);                                    /* the picture */
+        background-size: cover, cover;
+        background-attachment: fixed, fixed;
+    }
+
+The browser paints that on the canvas — under every box, fixed to the viewport, with no
+negative z-index, no pseudo-element and no filter. The dim wash is the first layer (a
+gradient of `--mv-bg-dim`), so Clear wallpaper is just `--mv-bg-dim` going to alpha 0
+(theme.js). `body::before` (the ambient mesh) is switched off while a wallpaper is on, and
+the old `bg-pure` overrides for the old layers are gone.
+
+Measured on the packaged sheet in Chromium: with a wallpaper on, `html` computes
+`linear-gradient(rgba(246, 250, 245, 0.35), …), url("data:…")`, `size=cover, cover`,
+`attachment=fixed, fixed`; `body::before` is `display: none`; clear wallpaper puts the
+gradient at alpha 0; the background stays put while the page scrolls (checked at
+`scrollY = 900` on a 40-row list); NekoBox layout and dark theme get the same canvas
+background.
+
+There is no blurred wallpaper layer any more: the "Glass blur" slider still drives every
+frosted surface (header, cards, rows, menus), and "Clear wallpaper" no longer has a blur to
+undo — the wash is the only thing between the picture and the page.
+
 # Fox V2Ray v7.0.1 Release Notes
 
 A test build on top of v7.0.0. Only the third number moves, and `update.json` still points

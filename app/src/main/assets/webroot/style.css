@@ -2981,28 +2981,31 @@ textarea.pro-config-input {
 
 #dns-leak-warning { margin-bottom: 16px; }
 
-/* ===== App wallpaper (App settings → Background image) ===== */
+/* ===== App wallpaper (App settings → Background image) =====
+   The picture is the root element's own background, so the browser paints it on
+   the canvas: under every box, fixed to the viewport, with nothing stacked
+   behind the page. It used to be a fixed body::before at z-index -2 with the
+   ambient mesh's filter: blur(56px) still attached — a full-screen filtered
+   layer, which some Android WebViews draw solid black (and which is what left
+   the page black behind the cards in the classic layout). A canvas background
+   needs no negative z-index, no pseudo-element and no filter, and it cannot be
+   knocked out by anything painted later. The dim wash is the first background
+   layer, the picture the second; --mv-bg-dim goes to alpha 0 in Clear
+   wallpaper mode, so the picture is the file as it was. */
+html.has-bg {
+    background-color: var(--md-surface);
+    background-image:
+        linear-gradient(var(--mv-bg-dim, rgba(0, 0, 0, 0)), var(--mv-bg-dim, rgba(0, 0, 0, 0))),
+        var(--mv-bg-image);
+    background-position: center, center;
+    background-size: cover, cover;
+    background-repeat: no-repeat, no-repeat;
+    background-attachment: fixed, fixed;
+}
 html.has-bg body { background-color: transparent; }
-html.has-bg body::before {
-    content: '';
-    position: fixed;
-    inset: 0;
-    z-index: -2;
-    background: var(--mv-bg-image) center / cover no-repeat;
-}
-html.has-bg body::after {
-    content: '';
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    background: var(--mv-bg-dim);
-    pointer-events: none;
-    /* The film-grain layer below also paints on body::after and dims it to
-       opacity .035. Inherited by the scrim, that turned the "Image overlay"
-       slider into nothing: 35% arrived on screen as a 1.2% wash, 80% as 2.8%.
-       The scrim owns this pseudo-element outright. */
-    opacity: 1;
-}
+/* The ambient Monet mesh is painted by body::before; with a picture on the
+   canvas that pseudo-element has nothing to add and would only tint the photo. */
+html.has-bg body::before { display: none; }
 html.has-bg header {
     background: var(--mv-surface-glass);
     border-radius: 0 0 var(--md-shape-xl) var(--md-shape-xl);
@@ -4558,22 +4561,18 @@ html.hdr-compact .status-badge.active { letter-spacing: 0; }
 }
 
 /* ===== Clear wallpaper (App settings → Background image → Clear wallpaper) ==
-   This setting is about the picture, not the interface. The wallpaper sits on
-   body::before and the ambient mesh rule further down styles that same element
-   with filter: blur(56px) at 62% opacity, so clear wallpaper switches that off
-   and drops the dim wash to nothing: the picture is the file as it was.
+   This setting is about the picture, not the interface. With the wallpaper on
+   the canvas (html.has-bg above) the wash is the first background layer; clear
+   wallpaper is theme.js writing --mv-bg-dim with alpha 0, so the picture is the
+   file as it was — no blur, no dim.
 
    It deliberately does NOT switch the frosted panels off any more. Killing the
    backdrop-filters here left cards and menus as bare holes in the page — a menu
    read straight through the wallpaper. Frost is governed by the Glass blur
    slider (--mv-glass-blur, set by theme.js), which has a floor and cannot be
    turned off. */
-html.bg-pure.has-bg body::before {
-    filter: none !important;
-    -webkit-filter: none !important;
-    opacity: 1 !important;
-}
-html.bg-pure.has-bg body::after { opacity: 0; background: none; }
+html.bg-pure.has-bg body::before,
+html.bg-pure.has-bg body::after { display: none; }
 
 /* ===== Panel opacity 0 (App settings → Background image → Panel opacity) ====
    The last thing between the picture and the page is the panel itself: cards,
