@@ -1,3 +1,60 @@
+# Fox V2Ray v7.0.3 Release Notes
+
+A test build on top of v7.0.2. Only the third number moves, and `update.json` still
+points at v7.0.0 — a pre-release is not offered through the update channel.
+
+## Upstream Magic V2Ray v8.0.1 synced (Xray-core v26.12.22)
+
+The fork now carries upstream v8.0.1. Highlights from upstream v8.0 / v8.0.1:
+
+- **TPROXY root engine (experimental)** — root mode can use the kernel's `xt_TPROXY`
+  instead of a TUN device or eBPF; hotspot clients are intercepted on the detected AP /
+  USB / Bluetooth-PAN interfaces and the rules follow network handovers.
+- **SNI spoofing** — spoof domain / method (`low-ttl`, `decoy222`) / packet count / TTL,
+  Auto Spoof SNI, fragmentation moved to the TCP final mask.
+- **DNS-over-TLS**, built-in **DNS presets** (Auto, Global, China, Russia, Iran).
+- **TCP Fast Open** for proxy outbounds; **policy-group failover** strategy.
+- **Drag to reorder nodes** (the fork keeps its one-second hold implementation).
+- **FakeDNS maps survive Xray restarts**; `drop` outbound; IPv6 routing fixes
+  (v8.0.1: no IPv6 route when VpnService disables IPv6).
+
+The fork's own layout (NekoBox, settings hub, bottom navigation) and its features are
+kept; the upstream duplicates of the drag reorder were dropped in favour of the fork's.
+
+## Selecting a node switches at once again
+
+`applyActiveConfig` (and `_forceRestart` with `onlyIfRunning`) collapsed the
+`status` + `reload` round trip into one shell script:
+
+    if [ "$(proxy_control status)" = running ]; then proxy_control reload && echo reloaded; fi
+
+A real root shell runs that script. The non-root VpnService and the remote WebUI do not:
+`VpnController.intercept` (and the remote whitelist) match the FIRST `proxy_control <verb>`
+in the line and ignore the rest, so they only answered `status` and the reload never ran —
+the node stayed the old one until the engine was stopped and started by hand. Those two
+paths now take the two-step form (status, then reload); the root path keeps the single
+round trip.
+
+## The main screen opens on the active node
+
+Opening the main screen now expands the active node's category and scrolls its row to the
+middle of the viewport (classic list). In the NekoBox layout it switches to the active
+node's subscription tab first and centres the selected card. This happens on the first
+paint after start and every time the dashboard tab is entered.
+
+## Hotspot: the exposed SOCKS5 port is exempt from the tether mark
+
+`HOTSPOT_PREROUTING` marks every hotspot client packet (in_if != tun) with PROXY_MARK and
+`XRAY_MARK` marks everything from apps; a LAN / hotspot client that points its proxy at
+this phone's exposed SOCKS5 port could therefore be pulled into the tun and time out —
+"connected device has no network". The exposed port now gets the same two firewall
+exemptions the remote WebUI has: `XRAY_MARK tcp sport <port> RETURN` and
+`HOTSPOT_PREROUTING tcp dport <port> RETURN` (IPv4 and IPv6).
+
+The tethering hardware acceleration (offload) warning from upstream is also present: on
+devices with "Tethering hardware acceleration" on, hotspot traffic never reaches netfilter
+and clients skip the proxy or lose their connection — the Traffic settings page now says so.
+
 # Fox V2Ray v7.0.2 Release Notes
 
 A test build on top of v7.0.1. Only the third number moves, and `update.json` still
