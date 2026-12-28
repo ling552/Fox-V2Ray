@@ -793,6 +793,45 @@ static int apply_bpf_rules(const cfg_t *c, const char *token)
     return 0;
 }
 
+static int apply_tproxy_rules(const cfg_t *c, int tp_port)
+{
+    const char *bifs[8]; int nbi = 0;
+    for (int i = 0; i < c->nb && nbi < 8; i++) bifs[nbi++] = c->bypass[i];
+    const char *ifaces[32]; int n = 0;
+    for (int i = 0; i < c->nb && n < 32; i++) ifaces[n++] = c->bypass[i];
+    if (c->mode == 1) for (int i = 0; i < N_MOBILE_IF && n < 32; i++) ifaces[n++] = MOBILE_IF[i];
+    if (c->mode == 2) { if (n < 32) ifaces[n++] = "wlan+"; if (n < 32) ifaces[n++] = "eth+"; }
+
+    const char *skip6[32]; int n6 = 0;
+    for (int i = 0; i < c->n6; i++) if (strcmp(c->skip6[i], "::ffff:0:0/96")) skip6[n6++] = c->skip6[i];
+
+    enable_forward(c->ipv6);
+    tp_policy p = {
+        .ipv6 = c->ipv6, .tether = c->tether, .mode = c->mode,
+        .bypass = bifs, .n_bypass = nbi,
+        .mobile = MOBILE_IF, .n_mobile = N_MOBILE_IF,
+        .skip4 = c->skip4, .n4 = c->n4,
+        .skip6 = skip6, .n6 = n6,
+    };
+    if (tproxy_apply(tp_port, &p) != 0) return 1;
+
+    /* Hide socks-test-in / plain pool from ordinary apps, allowing Magic V2Ray's own uid. */
+    ipt_tx *t = begin(AF_INET, "filter");
+    if (t) {
+        hide_rules(t, true);
+        pthread_mutex_lock(&g_allow_mu);
+        g_allowed_uid = -1;
+        proxy_allow_locked(t, self_app_uid(1));
+        pthread_mutex_unlock(&g_allow_mu);
+        commit(t, "v4 filter (tproxy)");
+    }
+
+    fake_icmp_apply(c, ifaces, n, skip6, n6, NULL, 0);
+    tproxy_fake_icmp_attach();          /* hotspot rules: the interfaces tproxy itself detected */
+    setup_ula(c);
+    return 0;
+}
+
 /* TCP MSS is a property of the path, not a constant. A clamp above
  * (tun MTU - 40) makes the peer send segments the tun cannot carry: the packet
  * is fragmented (or dropped, on a device whose tun ignores DF), and every
@@ -811,7 +850,7 @@ static uint16_t tun_mss(int family_offset)
     return (uint16_t)mss;
 }
 
-int apply_routing_rules(void)
+static int apply_engine_rules(void)
 {
     cfg_t c; load_cfg(&c);
     char token[33];
@@ -846,7 +885,7 @@ int apply_routing_rules(void)
         if (g_web_port) web_rules(t, g_web_port, true);        /* remote WebUI stays reachable while the engine runs */
         g_expose_port = expose_socks_port();
         if (g_expose_port) expose_rules(t, g_expose_port, true);   /* the LAN SOCKS5 inbound too */
-        /* clamp TCP MSS to what the tun can actually carry */
+        /* clamp TCP MSS to avoid fragmentation over the tun */
         NOP(ipt_insert(t, "FORWARD", 1, &SPEC(.out_if = TUN_NAME, .proto = IPPROTO_TCP, .tcp_flags_mask = 6, .tcp_flags_cmp = 2, .target = MVT_TCPMSS, .mss = tun_mss(0))));
         commit(t, "v4 mangle");
     }
