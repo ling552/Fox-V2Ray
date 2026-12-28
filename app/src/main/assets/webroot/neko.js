@@ -826,6 +826,21 @@
         // Called by main.js once a status read has landed.
         onStatus: function () { if (isNeko()) paintConn(); },
         onTabChange: onTabChange,
+        // Opening the main screen: switch to the active node's subscription and put
+        // its card in the middle of the viewport (main.js calls this).
+        locateActive: function () {
+            if (typeof activeConfig !== 'string' || activeConfig.indexOf(':') < 0) return false;
+            var cat = activeConfig.slice(0, activeConfig.indexOf(':'));
+            if (categories().indexOf(cat) >= 0 && activeTab() !== cat) {
+                storeTab(cat);
+                paintTabs();
+                buildList(true);
+            }
+            var el = document.querySelector('#neko-list .nk-card.selected');
+            if (!el) return false;
+            el.scrollIntoView({ block: 'center', behavior: 'auto' });
+            return true;
+        },
         openDrawer: openDrawer,
         closeDrawer: closeDrawer,
         // Switching layout at runtime: no reload, no scroll change.

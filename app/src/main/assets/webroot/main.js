@@ -31,6 +31,7 @@ function applyI18n() {
     // The compact engine buttons are sized from their label text, so a language
     // switch changes how much room they need on the status line.
     if (typeof window.mvHeaderMeasure === 'function') window.mvHeaderMeasure();
+    document.documentElement.dir = currentLang === 'fa' ? 'rtl' : 'ltr';
 }
 
 // Maps the system / WebView locale list (navigator.languages, most preferred
@@ -391,8 +392,28 @@ function writeFileB64(path, content, callback) {
     step('', '', 0);
 }
 
-function saveProfiles() {
-    writeFileB64(PROFILES_FILE, utoa(JSON.stringify(profiles)));
+// A category's display name and subscription URL are both editable. Neither is its identity.
+function _ensureSubscriptionIds() {
+    const taken = new Set();
+    let changed = false;
+    for (const cat of Object.values(profiles)) {
+        if (!cat) continue;
+        if (typeof cat.id !== 'string' || !cat.id || taken.has(cat.id)) {
+            do {
+                const words = crypto.getRandomValues(new Uint32Array(4));
+                cat.id = 's_' + Array.from(words, n => n.toString(36)).join('');
+            } while (taken.has(cat.id));
+            changed = true;
+        }
+        taken.add(cat.id);
+    }
+    return changed;
+}
+
+// `callback` (optional) runs once the file is written; the write is asynchronous.
+function saveProfiles(callback) {
+    _ensureSubscriptionIds();
+    writeFileB64(PROFILES_FILE, utoa(JSON.stringify(profiles)), callback);
     syncAutocheckList();
     syncProviderNodesToNative();
 }
@@ -418,11 +439,11 @@ function syncProviderNodesToNative() {
     } catch (e) { /* best effort */ }
 }
 
-function saveActiveConfig() {
+function saveActiveConfig(callback) {
     if (activeConfig) {
-        writeFileB64(ACTIVE_FILE, activeConfig);
+        writeFileB64(ACTIVE_FILE, activeConfig, callback);
     } else {
-        execShell(`rm -f ${shQuote(ACTIVE_FILE)}`, () => {});
+        execShell(`rm -f ${shQuote(ACTIVE_FILE)}`, callback || (() => {}));
     }
 }
 
@@ -513,7 +534,10 @@ function _getSystemDnsServers() {
 // `[2606:4700::1111]`) contributes its IP; hostnames are skipped because dnsjson takes IPs only. An empty list behaves
 // like the default, `localdns`.
 function _getOutboundResolverServers() {
-    const raw = typeof advSettings.dnsOutboundDomain === 'string' ? advSettings.dnsOutboundDomain : '';
+    // Option ON: the outbound DNS is localdns only, i.e. the device's own servers (probes pin with them: their
+    // throw-away xray has no live localdns bridge).
+    if (dnsSetting('dnsSystemResolveOutbound') !== false) return _getSystemDnsServers();
+    const raw = typeof dnsSetting('dnsOutboundDomain') === 'string' ? dnsSetting('dnsOutboundDomain') : '';
     const entries = raw.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean);
     if (!entries.length) entries.push(LOCAL_DNS_HOST);
     const out = [];
@@ -640,7 +664,7 @@ function _resolveDomainCached(domain, servers) {
 // Does nothing when "Use system DNS resolver to resolve outbound domain" is off.
 // opts.cache: share/keep lookups (probes); opts.timeoutMs: overall cap.
 async function resolveOutboundViaSystemDns(configStr, opts = {}) {
-    if (advSettings.dnsSystemResolveOutbound === false) return configStr;
+    if (dnsSetting('dnsSystemResolveOutbound') === false) return configStr;
     try {
         const cfg = JSON.parse(configStr);
         const domains = Array.from(new Set([..._collectOutboundDomains(cfg), ..._collectDnsServerDomains(cfg)]));
@@ -649,10 +673,9 @@ async function resolveOutboundViaSystemDns(configStr, opts = {}) {
         if (!servers.length) return configStr;
 
         const resolveOne = opts.cache ? _resolveDomainCached : _resolveDomainViaServers;
-        const work = Promise.all(domains.map(async d => [d, await resolveOne(d, servers)]));
-        const timeout = new Promise(r => setTimeout(() => r(null), opts.timeoutMs || SYSDNS_TOTAL_TIMEOUT_MS));
-        const results = await Promise.race([work, timeout]);
-        if (!results) return configStr;
+        // One deadline, applied per domain: a slow DoH server name must not throw away the node's own answer.
+        const timeout = new Promise(r => setTimeout(() => r([]), opts.timeoutMs || SYSDNS_TOTAL_TIMEOUT_MS));
+        const results = await Promise.all(domains.map(async d => [d, await Promise.race([resolveOne(d, servers), timeout])]));
 
         if (!cfg.dns || typeof cfg.dns !== 'object') cfg.dns = {};
         const hosts = (cfg.dns.hosts && typeof cfg.dns.hosts === 'object') ? cfg.dns.hosts : {};
@@ -677,8 +700,8 @@ async function resolveOutboundViaSystemDns(configStr, opts = {}) {
 // the outbound domains are pinned in dns.hosts when the config is written, so they go stale when the network
 // changes. This runs the three steps and records in the config, under "_mv2r_dyn", which names it pinned and how it
 // resolved them, so the native side can redo exactly that on a network change without the WebUI:
-//   non-root: MagicVpnService (DnsRefresh.java) then swaps xray only; root: the service daemon runs
-//   DnsRefreshMain through app_process and soft-restarts xray. Format: see DnsRefresh.java.
+//   non-root: MagicVpnService (DnsRefresh.java) and root: the service daemon (DnsRefreshMain through app_process)
+//   redo it before xray starts. A network change while running does not restart xray. Format: see DnsRefresh.java.
 const DYN_DNS_KEY = '_mv2r_dyn';
 
 // "localdns" stays a token (expanded on the native side to the current servers); other entries are literal IPs.
@@ -731,25 +754,16 @@ async function finalizeConfigDns(inputStr) {
     const configStr = applySocketAcceleration(inputStr);
     const hostKeys = s => { try { const c = JSON.parse(s); return Object.keys((c.dns && c.dns.hosts) || {}); } catch (e) { return []; } };
     try {
+        // The outbound domain is no longer pinned here: with "Use system DNS resolver to resolve outbound domain"
+        // the outbound DNS is `localdns` only (helper.js, _buildOutboundDnsServers), which xray asks live.
         const k0 = hostKeys(configStr);
-        // cache: switching between nodes of one subscription asks for the same server
-        // domain again within seconds. The TTL cache (30 s, positives only) turns
-        // that into a map hit instead of another root-shell dnsjson run before the
-        // engine is reloaded.
-        const s1 = await resolveOutboundViaSystemDns(configStr, { cache: true });
-        const s2 = await injectGatewayLocalHosts(s1);
+        const s2 = await injectGatewayLocalHosts(configStr);
         const k2 = hostKeys(s2);
         const cfg = JSON.parse(s2);
         const meta = { v: 1 };
         const gw = k2.filter(k => k === GATEWAY_LOCAL_HOST && !k0.includes(k));
         if (gw.length) meta.gateway = gw;
-        if (advSettings.dnsSystemResolveOutbound !== false) {
-            const servers = _getOutboundResolverSpec();
-            const domains = Array.from(new Set([..._collectOutboundDomains(cfg), ..._collectDnsServerDomains(cfg)]))
-                .filter(d => !k0.includes(d));          // a user / built-in entry always wins
-            if (servers.length && domains.length) meta.resolve = { domains, servers };
-        }
-        if (!meta.gateway && !meta.resolve) return s2;
+        if (!meta.gateway) return s2;
         cfg[DYN_DNS_KEY] = meta;
         return JSON.stringify(cfg);
     } catch (e) {
@@ -772,7 +786,12 @@ function _forceRestart(options, onDone) {
         execShell(`${MODDIR}/bin/xhuskydg_helper proxy_control restart`, done);
         return;
     }
-    if (window.MV_REMOTE) {
+    // A real root shell runs a compound script, but the non-root VpnService
+    // (VpnController.intercept) and the remote webui answer exactly ONE
+    // `proxy_control <verb>` per command: they match the first verb in the line
+    // (here `status`) and ignore the rest, so a combined script would never
+    // restart anything. Those two use the two-step form.
+    if (window.MV_REMOTE || MV_NONROOT) {
         execShell(`${MODDIR}/bin/xhuskydg_helper proxy_control status`, (status) => {
             if (status === 'running') execShell(`${MODDIR}/bin/xhuskydg_helper proxy_control restart`, done);
             else done();
@@ -885,15 +904,27 @@ function applyActiveConfig(options = {}) {
             return;
         }
         // Node/config changed but nothing that apply_routing_rules reads did — swap the
-        // xray process only, leave the iptables/policy routing rules as they are. Ask
-        // and reload in one script: two shells here doubled the wait before a node
-        // switch took effect.
+        // xray process only, leave the iptables/policy routing rules as they are.
+        //
+        // A root shell gets one script that asks and reloads; the non-root VpnService
+        // and the remote webui answer a single `proxy_control <verb>` per command
+        // (VpnController.intercept matches the first verb in the line), so there the
+        // combination silently only asked `status` and the node never switched until
+        // the engine was stopped and started by hand. Those take the two-step form.
         const pc = `${MODDIR}/bin/xhuskydg_helper proxy_control`;
-        execShell(`if [ "$(${pc} status 2>/dev/null)" = running ]; then ${pc} reload && echo reloaded; fi`, (out) => {
+        const afterReload = (out) => {
             hideLoading();
             if (String(out || '').trim() === 'reloaded') _markStatusPending();
             if (onDone) onDone(true);
-        });
+        };
+        if (MV_NONROOT) {
+            execShell(`${pc} status`, (st) => {
+                if (st === 'running') execShell(`${pc} reload`, afterReload);
+                else afterReload('');
+            });
+            return;
+        }
+        execShell(`if [ "$(${pc} status 2>/dev/null)" = running ]; then ${pc} reload && echo reloaded; fi`, afterReload);
     }));
 }
  
@@ -982,6 +1013,9 @@ function validateCustomConfig(text) {
     }
     if (tunIn.tag !== 'tun-in') warnings.push(t('pro_warn_tun_tag'));
 
+    // There is no fwmark any more: xray runs as its own uid (9999), which the tun rules always bypass.
+    // A sockopt.mark = 255 left over from a config.v3.json would send the socket to netId 255 (no such network),
+    // so it is only warned about here and removed from the saved config.
     const dialing = outbounds.filter(o => o && o.protocol !== 'blackhole' && o.protocol !== 'dns');
     if (!MV_NONROOT && _coreCaps && _coreCaps.legacyMark) {
         // Pre-6.2.9 core: fwmark 255 is what keeps xray's own sockets out of the tun, so it is required.
@@ -1207,6 +1241,7 @@ document.addEventListener('DOMContentLoaded', () => {
         _migrateNodeIds();
         renderProfiles();
         syncAutocheckList();
+        sioAfterReload();
         importPendingSublist();
         checkDeepLink();
         checkProviderSync();
@@ -1216,9 +1251,40 @@ document.addEventListener('DOMContentLoaded', () => {
         checkExternalRequest();
         extReconcile();
         renderExtBanner();
+        // First paint of the main screen: centre the active node.
+        requestAnimationFrame(autoLocateActiveNode);
     }));
 });
  
+// Turning Spoof SNI on suggests the server's own domain as the spoof domain. A value the user
+// already has is kept, and an IP address is never suggested (it is not a valid SNI).
+function onSpoofToggle() {
+    const spoof = document.getElementById('edit-spoof');
+    if (document.getElementById('edit-spoof-enabled').checked && !spoof.value.trim()) {
+        const address = document.getElementById('edit-address').value.trim();
+        if (address.includes('.') && !isIpAddr(address.replace(/^\[|\]$/g, ''))) spoof.value = address;
+    }
+    updateSpoofUi();
+}
+
+// Spoof SNI toggle of the node editor: the fields only show while it is on. Every method except
+// decoy222 needs the root engine (raw packets), so non-root mode offers decoy222 only.
+function updateSpoofUi() {
+    const on = !!document.getElementById('edit-spoof-enabled')?.checked;
+    const box = document.getElementById('spoof-fields');
+    if (box) box.style.display = on ? '' : 'none';
+    const method = document.getElementById('edit-spoof-method');
+    if (!method) return;
+    for (const o of method.options) o.disabled = !!MV_NONROOT && o.value !== 'decoy222';
+    if (MV_NONROOT && on) method.value = 'decoy222';
+    // decoy222 ignores spoofCount, and measures the TTL itself when it is empty
+    const decoy = method.value === 'decoy222';
+    const count = document.getElementById('edit-spoof-count');
+    if (count) count.disabled = decoy;
+    const ttl = document.getElementById('edit-spoof-ttl');
+    if (ttl) ttl.placeholder = 'auto';
+}
+
 // Run mode (root / non-root). The mode box only exists in the APK host. In non-root mode the
 // engine is a VpnService, so everything that is implemented with iptables / ip rules / netlink
 // is greyed out (the values are still saved, they just have no effect).
@@ -1230,6 +1296,9 @@ function applyRunModeUi() {
         const sel = document.getElementById('set-runmode');
         if (sel) sel.value = MV_NONROOT ? 'nonroot' : 'root';
     }
+    // "Root engine" (TUN / bpf2socks) only exists for the root engine: hide it in non-root mode
+    const reRow = document.getElementById('set-rootengine')?.closest('.setting-item-row');
+    if (reRow) reRow.style.display = MV_NONROOT ? 'none' : '';
     if (!MV_NONROOT) return;
     const notice = document.getElementById('nonroot-notice');
     if (notice) notice.style.display = '';
@@ -1355,7 +1424,7 @@ function _setStatusBadge(text, nodeName, isExternal = false) {
 }
 
 let _statusBusy = false, _statusBusyTimer = 0;
-function updateStatusDisplay() {
+function updateStatusDisplay(done) {
     // A status read still out means another one has nothing new to say. Without this the
     // badge refresh fired from every tab switch and foreground stacked shells on each
     // other, and it was the badge that visibly stopped answering during a latency run.
@@ -1394,6 +1463,7 @@ function updateStatusDisplay() {
                 showToast(why ? `${t('toast_xray_core_crash')} ${why.slice(-180)}` : t('toast_xray_core_crash'), "error");
             });
         }
+        if (typeof done === 'function') done(s, errno);
     });
 }
 
@@ -1518,6 +1588,27 @@ function _fetchGeoRace() {
     });
 }
 
+// Real ping of the server through the running proxy. ksu.latencyProbe (LatencyProbe.java) sends a warm-up
+// request and times only the second one on the same connection, like "Check HTTP", so the handshakes are not
+// counted. Without that bridge call (remote WebUI, older APK) it falls back to a fresh request, which counts them.
+// Independent of the IP lookup, so it shows even if that fails.
+async function _testServerResponse() {
+    const el = document.getElementById('pinfo-server');
+    if (!el) return;
+    el.className = '';
+    el.textContent = t('pinfo_server_checking');
+    let ms;
+    if (window.ksu && typeof ksu.latencyProbe === 'function') {
+        // drop a connection left from an earlier node, so this measures the current one
+        if (typeof ksu.latencyProbeReset === 'function') ksu.latencyProbeReset();
+        ms = await _latencyProbeKeepAlive();
+    } else {
+        ms = await _latencyProbeFresh();
+    }
+    el.className = ms === null ? 'error' : 'ok';
+    el.textContent = ms === null ? t('pinfo_server_failed') : Math.round(ms) + ' ms';
+}
+
 async function refreshProxyInfo() {
     if (_pinfoBusy) return;
     _pinfoBusy = true;
@@ -1526,6 +1617,7 @@ async function refreshProxyInfo() {
     if (btn) btn.disabled = true;
     if (panel) panel.classList.add('loading');
     _pinfoState(t('pinfo_checking'), 'busy');
+    const serverTest = _testServerResponse();
     try {
         // api.ip.sb and ipwho.is are queried in parallel; the first reply that is
         // valid AND complete wins. An incomplete reply is only used when the
@@ -1554,18 +1646,33 @@ async function refreshProxyInfo() {
         _pinfoSet('lon', d.longitude);
         _pinfoState(ms !== null ? t('pinfo_check_ok', { ms }) : '', ms !== null ? 'ok' : '');
     } finally {
+        await serverTest;   // "Check again" stays disabled until both are done
         _pinfoBusy = false;
         if (btn) btn.disabled = false;
         if (panel) panel.classList.remove('loading');
     }
 }
 
-function _markStatusPending() {
+// After an action the engine takes a while to settle (a restart has a window where xray is untracked, and
+// bpf2socks adds a probe + ~1.5 s start check), so ONE check 1.2 s later could land in that window and leave the
+// badge on STOPPED until the app was reopened. Poll until the state the action should lead to is reached
+// (`expect` = 'running' / 'stopped', or null for a single check), for at most ~12 s.
+let _statusPendingSeq = 0;
+function _markStatusPending(expect = 'running') {
     const badge = document.getElementById('service-status');
     if (!badge) return;
     _setStatusBadge(t('status_loading'), '');
     badge.className = 'status-badge active';
-    setTimeout(updateStatusDisplay, 1200);
+    const seq = ++_statusPendingSeq;          // a newer action takes over the polling
+    let tries = 0;
+    const poll = () => {
+        if (seq !== _statusPendingSeq) return;
+        updateStatusDisplay((s) => {
+            if (seq !== _statusPendingSeq) return;
+            if (expect && s !== expect && ++tries < 12) setTimeout(poll, 1000);
+        });
+    };
+    setTimeout(poll, 1200);
 }
 
 // Only these verbs may be forwarded to `xhuskydg_helper proxy_control`. `action` reaches us
@@ -1615,8 +1722,9 @@ async function toggleService(action) {
         console.error('[toggleService] refusing unknown action:', action);
         return;
     }
+    const expect = action === 'stop' ? 'stopped' : action === 'reload' ? 'running' : null;
     execShell(`${MODDIR}/bin/xhuskydg_helper proxy_control ${action}`, () => {
-        _markStatusPending();
+        _markStatusPending(expect);
     });
 }
 
@@ -1661,13 +1769,7 @@ function processImport() {
     if (!input) return showToast(t('toast_empty_import'), "error");
 
     if (input.startsWith('http://') || input.startsWith('https://')) {
-        let domain;
-        try {
-            domain = new URL(input).hostname;
-        } catch (e) {
-            return showToast(t('toast_invalid_sub'), "error");
-        }
-        fetchSubscription(domain, input);
+        if (!_importSubscriptionUrl(input)) return;
     } else {
         const xrayConfigs = extractUrisFromText(input);
         parseAndAppendNodes("Manual", xrayConfigs, null);
@@ -1679,16 +1781,48 @@ function processImport() {
 // Categories whose subscription is being fetched right now. Shown by
 // renderProfiles() as a category with a loading row under it, instead of a
 // full-screen overlay: the page stays usable while the fetch runs.
-const _subFetching = new Set();
+const _subFetching = new Map(); // category -> URL, including imports that haven't created a profile yet
 
 function _endSubFetch(category, render = true) {
     _subFetching.delete(category);
     if (render) renderProfiles();
 }
 
+// The hostname is only a suggested display name. Two different links can
+// share it, including when the first request is still in flight.
+function _importSubscriptionUrl(url) {
+    let link;
+    try { link = new URL(url); }
+    catch (e) { showToast(t('toast_invalid_sub'), 'error'); return false; }
+
+    function sameLink(other) {
+        if (!other) return false;
+        try { return new URL(other).href === link.href; } catch (e) { return false; }
+    }
+    for (const pending of _subFetching.values()) {
+        if (sameLink(pending)) return true;
+    }
+    const existing = Object.keys(profiles).find(c => sameLink(profiles[c]?.url));
+    if (existing) {
+        showConfirm(t('confirm_refresh_sub', { name: existing }), { okText: t('menu_reload') }).then(ok => {
+            if (ok && sameLink(profiles[existing]?.url)) reloadCategory(existing);
+        });
+    } else {
+        fetchSubscription(_freeSubscriptionName(link.hostname), url);
+    }
+    return true;
+}
+
+function _freeSubscriptionName(host) {
+    let name = host, i = 2;
+    while (name in profiles || _subFetching.has(name)) name = `${host} (${i++})`;
+    return name;
+}
+
 async function fetchSubscription(category, url, isReload = false) {
     if (_subFetching.has(category)) return;   // this category is already being fetched
-    _subFetching.add(category);
+    const original = profiles[category], originalUrl = original?.url;
+    _subFetching.set(category, url);
     renderProfiles();
 
     const socks = await _socksIfRunning();
@@ -1697,12 +1831,12 @@ async function fetchSubscription(category, url, isReload = false) {
     // unconditionally, which let any on-path attacker substitute the
     // subscription body — and subscription content reaches a root shell.
     // Hosts with a self-signed certificate can opt out per subscription.
-    const allowInsecure = profiles[category]?.insecure === true;
+    const allowInsecure = original?.insecure === true;
     if (allowInsecure) {
         showToast(t('toast_sub_insecure_warn'), 'info');
     }
 
-    const userAgent = (profiles[category]?.useragent || "").trim() || DEFAULT_SUB_USERAGENT;
+    const userAgent = (original?.useragent || "").trim() || DEFAULT_SUB_USERAGENT;
 
     // Made by the app (HttpBridge): the system trust store validates https, and the URL, the
     // user agent and the flag never pass through a shell.
@@ -1741,6 +1875,9 @@ async function fetchSubscription(category, url, isReload = false) {
         // Drop the loading row first; parseAndAppendNodes renders the result
         // (or, when nothing usable came back, the placeholder just disappears).
         _endSubFetch(category, false);
+        // The user can rename, replace or delete a category while the request is in flight.
+        if (original && (profiles[category] !== original || original.url !== originalUrl)) return renderProfiles();
+        if (!original && profiles[category]) category = _freeSubscriptionName(category);
         categoryExpandedState[category] = true;   // show the full node list
         if (!parseAndAppendNodes(category, extractUrisFromText(parsedContent), url, isReload)) {
             categoryExpandedState[category] = false;
@@ -1845,6 +1982,9 @@ function parseAndAppendNodes(category, xrayConfigs, url = null, isReload = false
         return false;
     }
 
+    const previous = isReload && !silent ? profiles[category]?.nodes : null;
+    // The order before this reload, for a category the user sorted by hand.
+    const customOrder = isReload && profiles[category]?.customOrder ? profiles[category].nodes : null;
     // Flags already looked up survive a reload: node ids are stable hashes.
     const _oldFlags = new Map();
     if (isReload && profiles[category]) {
@@ -1885,6 +2025,8 @@ function parseAndAppendNodes(category, xrayConfigs, url = null, isReload = false
         }
     });
 
+    if (customOrder) profiles[category].nodes = _keepNodeOrder(customOrder, profiles[category].nodes);
+
     if (isReload) {
         if (!silent) showToast(t('toast_reload_success', { count: profiles[category].nodes.length, cat: category }), "success");
         if (activeConfig && activeConfig.startsWith(category + ':')) {
@@ -1904,12 +2046,42 @@ function parseAndAppendNodes(category, xrayConfigs, url = null, isReload = false
     }
  
     if (!silent) {            // silent callers (background import) save and render once at the end
+        const routeChanges = previous && _syncRouteNodes(profiles[category], previous);
         saveProfiles();
         renderProfiles();
         _refreshIfPolicyGroupsUsed();
+        if (routeChanges?.changed) writeFileB64(SETTINGS_FILE, utoa(JSON.stringify(advSettings)));
+        if (routeChanges?.missing) showToast(t('toast_route_node_invalid'), 'error');
+        else if (routeChanges?.changed) showToast(t('toast_route_node_updated'), 'info');
         autoFetchFlags(category);
     }
     return true;
+}
+
+// Sorts the freshly imported `nodes` of a subscription back into the order of `previous` (the list the
+// user arranged by hand). A node is recognised by its id (a hash of its settings) plus name, then by id
+// alone (renamed by the provider), then by protocol + name when that pair is unique on both sides (the
+// provider rotated the server or the credentials). Nodes that are really new go to the end, in the
+// provider's order; nodes that are gone simply drop out.
+function _keepNodeOrder(previous, nodes) {
+    const rank = new Map();             // node -> index in `previous`
+    const taken = new Set();
+    const match = (keyOf, uniqueOnly) => {
+        const olds = new Map(), news = new Map();
+        const add = (map, key, value) => map.has(key) ? map.get(key).push(value) : map.set(key, [value]);
+        previous.forEach((n, i) => { if (!taken.has(i)) add(olds, keyOf(n), i); });
+        nodes.forEach(n => { if (!rank.has(n)) add(news, keyOf(n), n); });
+        news.forEach((list, key) => {
+            const from = olds.get(key);
+            if (!from || (uniqueOnly && (from.length > 1 || list.length > 1))) return;
+            list.slice(0, from.length).forEach((n, i) => { rank.set(n, from[i]); taken.add(from[i]); });
+        });
+    };
+    match(n => JSON.stringify([n.id, n.name]));
+    match(n => n.id);
+    match(n => JSON.stringify([n.protocol, n.name]), true);
+    const at = n => rank.has(n) ? rank.get(n) : previous.length;
+    return nodes.slice().sort((a, b) => at(a) - at(b));     // stable: new nodes keep their order
 }
 
 function reloadCategory(category) {
@@ -2195,42 +2367,128 @@ function parseProxyUri(uri) {
     }
 }
 
-// Routing rules may target a saved node by its remark instead of
-// proxy/direct/block. _collectRouteNodeUris() returns { remark: rawUri } for
-// every such node used by an enabled rule (first node with that remark wins, in
-// profile order - the same order the rule editor lists them). helper.js turns
-// these into extra outbounds.
-const ROUTING_BUILTIN_TAGS_UI = ['proxy', 'direct', 'block'];
+// Legacy rules use the first matching remark. New selections also store the
+// subscription and node IDs; their display names need not be unique.
+const ROUTING_BUILTIN_TAGS_UI = ['proxy', 'direct', 'block', 'drop'];
 
 function _nodeRemark(node) {
     return (node && (node.name || node.address)) || '';
 }
 
-function _findNodeByRemark(remark) {
+function _ruleOutboundFields(rule) {
+    const fields = { outboundTag: String(rule.outboundTag || 'proxy') };
+    if (typeof rule.subscriptionId === 'string' && rule.subscriptionId) fields.subscriptionId = rule.subscriptionId;
+    if (typeof rule.nodeId === 'string' && rule.nodeId) fields.nodeId = rule.nodeId;
+    return fields;
+}
+
+function _ruleOutboundType(rule) {
+    if (rule.subscriptionId || rule.nodeId) return 'node';
+    const tag = rule.outboundTag || 'proxy';
+    if (ROUTING_BUILTIN_TAGS_UI.includes(tag)) return 'builtin';
+    return tag.startsWith(POLICY_GROUP_PREFIX) ? 'group' : 'node';
+}
+
+// Number duplicates for display only. Build this once per expanded category.
+function _routeNodeLabels(category) {
+    const groups = new Map(), labels = new Map();
+    for (const node of profiles[category].nodes) {
+        if (_isGroupNode(node)) continue;
+        const name = _nodeRemark(node);
+        if (!groups.has(name)) groups.set(name, []);
+        groups.get(name).push(node);
+        labels.set(node, name);
+    }
+    for (const [name, nodes] of groups) {
+        if (nodes.length > 1) nodes.forEach((n, i) => labels.set(n, `${name} (${i + 1})`));
+    }
+    return labels;
+}
+
+function _uniqueRouteNode(nodes, name) {
+    const matches = nodes.filter(n => !_isGroupNode(n) && _nodeRemark(n) === name);
+    return matches.length === 1 ? matches[0] : null;
+}
+
+function _boundRouteNode(nodes, rule) {
+    return rule.nodeId ? nodes.find(n => !_isGroupNode(n) && n.id === rule.nodeId)
+        : _uniqueRouteNode(nodes, rule.outboundTag);
+}
+
+function _resolveRouteNode(rule) {
+    if (rule.nodeId && !rule.subscriptionId) return null;
     for (const category of Object.keys(profiles)) {
-        const node = (profiles[category]?.nodes || []).find(n => !_isGroupNode(n) && _nodeRemark(n) === remark);
-        if (node) return node;
+        const cat = profiles[category];
+        if (rule.subscriptionId && cat?.id !== rule.subscriptionId) continue;
+        const node = rule.subscriptionId ? _boundRouteNode(cat.nodes, rule)
+            : cat?.nodes?.find(n => !_isGroupNode(n) && _nodeRemark(n) === rule.outboundTag);
+        if (node) return { category, node };
     }
     return null;
 }
 
-function _collectRouteNodeUris() {
-    const map = {};
-    (advSettings.routingRules || []).forEach(r => {
-        if (!r || r.enabled === false) return;
-        const remark = r.outboundTag;
-        if (!remark || ROUTING_BUILTIN_TAGS_UI.includes(remark) || remark in map) return;
-        if (remark.indexOf(POLICY_GROUP_PREFIX) === 0) return; // handled by _collectPolicyGroupsResolved()
-        const node = _findNodeByRemark(remark);
-        if (node && node.rawUri) map[remark] = node.rawUri;
-    });
-    return map;
+// Only a refresh can recover a missing ID by name. Both lists must have
+// exactly one match, otherwise deleting a duplicate could switch the route.
+function _syncRouteNodes(cat, previous) {
+    let changed = false, missing = false;
+    for (const rule of advSettings.routingRules || []) {
+        if (!rule || !cat.id || rule.subscriptionId !== cat.id) continue;
+        let node = _boundRouteNode(cat.nodes, rule);
+        if (!node) {
+            if (!previous.some(n => n.id === rule.nodeId)) continue;
+            const old = _uniqueRouteNode(previous, rule.outboundTag);
+            if (old?.id === rule.nodeId) node = _uniqueRouteNode(cat.nodes, rule.outboundTag);
+            if (!node) { missing = true; continue; }
+        }
+        if (rule.nodeId !== node.id || rule.outboundTag !== _nodeRemark(node)) {
+            rule.nodeId = node.id;
+            rule.outboundTag = _nodeRemark(node);
+            changed = true;
+        }
+    }
+    return { changed, missing };
+}
+
+function _syncRouteNodeName(cat, index, node) {
+    const name = _nodeRemark(node);
+    if (!cat.id || name === _nodeRemark(cat.nodes[index])) return;
+    const rules = (advSettings.routingRules || []).filter(r => r?.subscriptionId === cat.id && r.nodeId === node.id);
+    if (!rules.length) return;
+    rules.forEach(r => { r.outboundTag = name; });
+    writeFileB64(SETTINGS_FILE, utoa(JSON.stringify(advSettings)));
+}
+
+// helper.js already turns {remark: URI} into node outbounds. Give bound
+// rules a private remark only in the generated copy, never in saved rules.
+function _resolveRouteTargets() {
+    const routeNodeUris = Object.create(null);
+    const routingRules = (advSettings.routingRules || []).map(rule => {
+        if (!rule || rule.enabled === false || rule.ext === true) return rule;
+        if (_ruleOutboundType(rule) !== 'node') return rule;
+        const tag = rule.outboundTag;
+        const node = _resolveRouteNode(rule)?.node;
+        if (!node?.rawUri) return null;
+        // Keep legacy names out of the ID namespace, even when they start with "ref:".
+        const key = rule.subscriptionId ? `ref:id:${rule.subscriptionId}:${node.id}`
+            : tag.startsWith('ref:') ? `ref:name:${tag}` : tag;
+        routeNodeUris[key] = node.rawUri;
+        return key === tag ? rule : { ...rule, outboundTag: key };
+    }).filter(Boolean);
+    return { routingRules, routeNodeUris };
+}
+
+// "DNS Configuration" off: its settings are ignored and the defaults apply (the saved values are kept).
+function dnsSettingsFor(settings) {
+    return applyDnsPreset(settings && settings.localDns ? settings : Object.assign({}, settings, DNS_SETTINGS_DEFAULTS));
+}
+function dnsSetting(key) {
+    return dnsSettingsFor(advSettings)[key];
 }
 
 function _resolveXrayConfig(rawUri) {
     // A copy, so routeNodeUris never leaks into the persisted advSettings.
-    const genSettings = Object.assign({}, advSettings, {
-        routeNodeUris: _collectRouteNodeUris(),
+    const genSettings = Object.assign({}, dnsSettingsFor(advSettings), {
+        ..._resolveRouteTargets(),
         policyGroupsResolved: _collectPolicyGroupsResolved()
     });
     let config_json = {};
@@ -2410,7 +2668,7 @@ function renderProfiles() {
     container.appendChild(_mkDirectNodeItem());
     const categories = Object.keys(profiles).filter(c => profiles[c]?.nodes?.length > 0 || profiles[c]?.custom || _subFetching.has(c));
     // A brand-new subscription has no entry in `profiles` until its nodes arrive.
-    _subFetching.forEach(c => { if (!categories.includes(c)) categories.push(c); });
+    for (const c of _subFetching.keys()) if (!categories.includes(c)) categories.push(c);
     if (categories.length === 0) {
         const p = document.createElement('p');
         p.style.cssText = "color: var(--text-muted); font-size:14px; text-align:center; padding: 24px 0;";
@@ -2813,6 +3071,7 @@ function getFullNodeDetails(node) {
         pcs: "",
         ech: "",
         vcn: "",
+        spoof: "", spoofMethod: "wrong-sequence", spoofCount: "1", spoofTTL: "",
         alterId: "0",
         headerType: "none",
         // WireGuard
@@ -2929,6 +3188,10 @@ function getFullNodeDetails(node) {
             d.sni = p.get('sni') || '';
             d.alpn = p.get('alpn') || '';
             d.fingerprint = p.get('fp') || 'chrome';
+            d.spoof = p.get('spoof') || '';
+            d.spoofMethod = p.get('spoofMethod') || 'wrong-sequence';
+            d.spoofCount = p.get('spoofCount') || '1';
+            d.spoofTTL = p.get('spoofTTL') || '';
             d.allowInsecure = p.get('insecure') === '1' || p.get('allowInsecure') === '1' || p.get('allowInsecure') === 'true';
             d.pcs = p.get('pcs') || '';
             d.ech = p.get('ech') || '';
@@ -3026,6 +3289,10 @@ function getFullNodeDetails(node) {
                     d.sni = p.get('sni') || '';
                     d.alpn = p.get('alpn') || '';
                     d.fingerprint = p.get('fp') || 'chrome';
+                    d.spoof = p.get('spoof') || '';
+                    d.spoofMethod = p.get('spoofMethod') || 'wrong-sequence';
+                    d.spoofCount = p.get('spoofCount') || '1';
+            d.spoofTTL = p.get('spoofTTL') || '';
                     d.allowInsecure = p.get('insecure') === '1' || p.get('allowInsecure') === '1' || p.get('allowInsecure') === 'true';
                     d.pcs = p.get('pcs') || '';
                     d.ech = p.get('ech') || '';
@@ -3203,6 +3470,12 @@ function serializeNodeDetailsToUri(d, protocol) {
             if (d.sni) params.set('sni', d.sni);
             if (d.alpn) params.set('alpn', d.alpn);
             if (d.fingerprint) params.set('fp', d.fingerprint);
+            if (d.spoof) {
+                params.set('spoof', d.spoof);
+                params.set('spoofMethod', d.spoofMethod || 'wrong-sequence');
+                params.set('spoofCount', d.spoofCount || '1');
+                if ((d.spoofMethod === 'low-ttl' || d.spoofMethod === 'decoy222') && parseInt(d.spoofTTL, 10) > 0) params.set('spoofTTL', String(parseInt(d.spoofTTL, 10)));
+            }
         }
         if (d.security === 'tls') {
             // "allowInsecure" was removed by Xray-core; never emit it into the exported URI.
@@ -3382,6 +3655,12 @@ function serializeNodeDetailsToUri(d, protocol) {
             if (d.pcs) c.pcs = d.pcs;
             if (d.ech) c.ech = d.ech;
             if (d.vcn) c.vcn = d.vcn;
+            if (d.spoof) {
+                c.spoof = d.spoof;
+                c.spoofMethod = d.spoofMethod || "wrong-sequence";
+                c.spoofCount = parseInt(d.spoofCount, 10) || 1;
+                c.spoofTTL = d.spoofTTL || "";
+            }
         }
         if (d.network === 'tcp') {
             c.type = d.tcpHeaderType || "none";
@@ -3417,6 +3696,12 @@ function serializeNodeDetailsToUri(d, protocol) {
             if (d.sni) params.set('sni', d.sni);
             if (d.alpn) params.set('alpn', d.alpn);
             if (d.fingerprint) params.set('fp', d.fingerprint);
+            if (d.spoof) {
+                params.set('spoof', d.spoof);
+                params.set('spoofMethod', d.spoofMethod || 'wrong-sequence');
+                params.set('spoofCount', d.spoofCount || '1');
+                if ((d.spoofMethod === 'low-ttl' || d.spoofMethod === 'decoy222') && parseInt(d.spoofTTL, 10) > 0) params.set('spoofTTL', String(parseInt(d.spoofTTL, 10)));
+            }
         }
         if (d.security === 'tls') {
             // "allowInsecure" was removed by Xray-core; never emit it into the exported URI.
@@ -3643,7 +3928,7 @@ function _populateEditModal(node, isNew = false) {
         xhttpPath: "/", xhttpExtra: "", xdriveService: "google-drive", xdriveFolder: "", xdriveSecrets: "", 
         xdriveExtra: "", finalMask: "", h2Host: "", h2Path: "/", grpcMode: "gun",
         grpcAuth: "", grpcServiceName: "", security: node.security || "none", sni: "",
-        fingerprint: "chrome", alpn: "", publicKey: "", shortId: "", spiderX: "", pqv: "", alterId: "0",
+        fingerprint: "chrome", alpn: "", publicKey: "", shortId: "", spiderX: "", pqv: "", spoof: "", spoofMethod: "wrong-sequence", spoofCount: "1", spoofTTL: "", alterId: "0",
         headerType: "none", wgSecretKey: "", wgPublicKey: "", wgPresharedKey: "",
         wgReserved: "", wgLocalAddress: "172.16.0.2/32", hy2ObfsPassword: "",
         hy2ObfsType: "", hy2MinPacket: "", hy2MaxPacket: "",
@@ -3709,6 +3994,12 @@ function _populateEditModal(node, isNew = false) {
     document.getElementById('edit-security').value = d.security;
     document.getElementById('edit-sni').value = d.sni;
     document.getElementById('edit-fingerprint').value = d.fingerprint;
+    document.getElementById('edit-spoof').value = d.spoof || '';
+    document.getElementById('edit-spoof-method').value = d.spoofMethod || 'wrong-sequence';
+    document.getElementById('edit-spoof-enabled').checked = !!d.spoof && (!MV_NONROOT || d.spoofMethod === 'decoy222');
+    document.getElementById('edit-spoof-count').value = d.spoofCount || '1';
+    document.getElementById('edit-spoof-ttl').value = d.spoofTTL || '';
+    updateSpoofUi();
     _setAlpnSelect('edit-alpn', d.alpn);
     document.getElementById('edit-allowinsecure').checked = !!d.allowInsecure;
     document.getElementById('edit-pcs').value = d.pcs || '';
@@ -3928,6 +4219,13 @@ function _collectEditFormData() {
         security: document.getElementById('edit-security').value,
         sni: document.getElementById('edit-sni').value.trim(),
         fingerprint: document.getElementById('edit-fingerprint').value,
+        // non-root: the toggle is locked off and its fields hidden, so keep whatever the node already had
+        // non-root shows a root-only method as off: keep its saved values
+        spoof: (document.getElementById('edit-spoof-enabled').checked
+            || (MV_NONROOT && document.getElementById('edit-spoof-method').value !== 'decoy222')) ? document.getElementById('edit-spoof').value.trim() : '',
+        spoofMethod: document.getElementById('edit-spoof-method').value,
+        spoofCount: document.getElementById('edit-spoof-count').value.trim() || "1",
+        spoofTTL: document.getElementById('edit-spoof-ttl').value.trim(),
         alpn: document.getElementById('edit-alpn').value.trim(),
         // "allowInsecure" was removed by Xray-core; always save as false, ignoring the (disabled) checkbox.
         allowInsecure: false,
@@ -4082,6 +4380,7 @@ function saveEditedNode() {
         const nodeIdx = profiles[currentEditingCategory]?.nodes?.findIndex(n => n.id === currentEditingNodeId);
         if (nodeIdx === -1) return;
         if (destCat === currentEditingCategory) {
+            _syncRouteNodeName(profiles[destCat], nodeIdx, nodeEntry);
             profiles[currentEditingCategory].nodes[nodeIdx] = nodeEntry;
         } else {
             // Moved to another category while editing. Ids are only unique
@@ -4566,6 +4865,7 @@ function saveProxyChain() {
     if (editingId && editingCat) {
         const idx = profiles[editingCat]?.nodes?.findIndex(n => n.id === editingId);
         if (idx !== undefined && idx !== -1) {
+            _syncRouteNodeName(profiles[editingCat], idx, chainEntry);
             profiles[editingCat].nodes[idx] = chainEntry;
             // Regenerate config if this chain is active
             if (activeConfig === `${editingCat}:${editingId}`) {
@@ -4614,10 +4914,7 @@ function importFromText(raw) {
     if (!text) { showToast(t('toast_clipboard_empty'), 'error'); return 0; }
 
     if (/^https?:\/\/\S+$/i.test(text)) {
-        let domain;
-        try { domain = new URL(text).hostname; }
-        catch (e) { showToast(t('toast_invalid_sub'), 'error'); return 0; }
-        fetchSubscription(domain, text);
+        _importSubscriptionUrl(text);
         return 0;
     }
 
@@ -4987,6 +5284,31 @@ function _switchTabNow(tabId, evt) {
     // subscription strip and the cards. Cheap — both are signature-checked and
     // return immediately when nothing changed.
     if (window.NekoLayout) window.NekoLayout.onTabChange();
+
+    // Entering the main screen lands on the active node, not on the top of the list.
+    if (tabId === 'tab-dashboard' && pageChanged) requestAnimationFrame(autoLocateActiveNode);
+}
+
+// ---- opening the main screen: bring the selected node into view -----------
+// A long subscription list opens at its top; the active node can be hundreds of
+// rows down. On the first frame of the main screen its category is expanded
+// (classic) and its row scrolled to the middle of the viewport, so the screen
+// answers "which node am I on" at a glance.
+function autoLocateActiveNode() {
+    if (!activeConfig || activeConfig.indexOf(':') < 0) return;
+    if (document.documentElement.getAttribute('data-layout') === 'neko') {
+        if (window.NekoLayout && typeof window.NekoLayout.locateActive === 'function') {
+            window.NekoLayout.locateActive();
+        }
+        return;
+    }
+    const cat = activeConfig.slice(0, activeConfig.indexOf(':'));
+    if (!categoryExpandedState[cat]) {
+        categoryExpandedState[cat] = true;
+        renderProfiles();
+    }
+    const el = document.querySelector('#profiles-container .config-item.selected');
+    if (el) el.scrollIntoView({ block: 'center', behavior: 'auto' });
 }
 
 // ===== About tab =====
@@ -4997,8 +5319,13 @@ function _switchTabNow(tabId, evt) {
 let _aboutInited = false;
 
 function onAboutTabOpened() {
+    if (!_donorsLoaded) loadDonors();      // tried again on the next visit until it succeeds
     if (_aboutInited) return;
     _aboutInited = true;
+
+    document.getElementById('donate-bank-name').textContent = DONATE_BANK.bank;
+    document.getElementById('donate-bank-account').textContent = DONATE_BANK.account;
+    document.getElementById('donate-bank-holder').textContent = DONATE_BANK.holder;
 
     document.querySelectorAll('[data-about-link]').forEach(el => {
         const url = ABOUT_LINKS[el.dataset.aboutLink];
@@ -5015,6 +5342,82 @@ function onAboutTabOpened() {
         document.getElementById('about-version').textContent = version;
         document.getElementById('about-version-row').hidden = false;
     });
+}
+
+function copyDonateAccount() {
+    navigator.clipboard.writeText(DONATE_BANK.account)
+        .then(() => showToast(t('about_donate_copied'), 'success'))
+        .catch(() => showToast(t('about_donate_copy_failed'), 'error'));
+}
+
+let _donorsLoaded = false;
+let _donorsLoading = false;
+
+// Returns [{ name, amount, link }] in file order, or null when the body is not a donor list.
+function parseDonors(body) {
+    let data;
+    try { data = JSON.parse(body); } catch (e) { return null; }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+    return Object.entries(data).map(([name, value]) => {
+        const info = value && typeof value === 'object' ? value : { donated: value };
+        return {
+            name,
+            amount: typeof info.donated === 'string' ? info.donated : '',
+            link: typeof info.link === 'string' && /^https?:\/\/[^\s'"]+$/i.test(info.link) ? info.link : ''
+        };
+    });
+}
+
+// The list is downloaded text: it only ever reaches the page through textContent and a checked href.
+function renderDonors(donors) {
+    const list = document.getElementById('donor-list');
+    list.textContent = '';
+    donors.forEach(donor => {
+        const row = document.createElement(donor.link ? 'a' : 'div');
+        row.className = 'about-donor';
+        if (donor.link) {
+            row.href = donor.link;
+            row.addEventListener('click', (e) => openExternalLink(e, row));
+        }
+        const name = document.createElement('span');
+        name.className = 'about-donor-name';
+        name.textContent = donor.name;
+        const amount = document.createElement('span');
+        amount.className = 'about-donor-amount';
+        amount.textContent = donor.amount;
+        row.appendChild(name);
+        row.appendChild(amount);
+        list.appendChild(row);
+    });
+}
+
+async function loadDonors() {
+    if (_donorsLoading) return;
+    _donorsLoading = true;
+    const status = document.getElementById('donor-status');
+    const retry = document.getElementById('donor-retry');
+    const say = (key) => {
+        status.hidden = !key;
+        if (!key) return;
+        status.setAttribute('data-i18n', key);     // follows a language change
+        status.textContent = t(key);
+    };
+    retry.hidden = true;
+    say('about_donors_loading');
+    try {
+        const r = await httpRequest({ url: DONATION_LIST_URL, socks: await _socksIfRunning(), maxBytes: 1024 * 1024 });
+        const donors = r.ok ? parseDonors(r.body) : null;
+        if (!donors) {
+            say('about_donors_failed');
+            retry.hidden = false;
+            return;
+        }
+        renderDonors(donors);
+        say(donors.length ? '' : 'about_donors_empty');
+        _donorsLoaded = true;
+    } finally {
+        _donorsLoading = false;
+    }
 }
 
 // WebUI WebViews don't reliably hand target=_blank links to a browser, so go
@@ -5258,6 +5661,23 @@ function migrateDnsSettings() {
     if (typeof advSettings.dnsOutboundDomain !== 'string' || !advSettings.dnsOutboundDomain.trim()) {
         advSettings.dnsOutboundDomain = LOCAL_DNS_HOST + ", " + DEFAULT_FOREIGN_DNS;
     }
+    // Saved before the built-in sets existed: untouched lists are the Chinese set, anything else is Custom.
+    if (typeof advSettings.dnsPreset !== 'string') {
+        const chinese = DNS_PRESETS.chinese;
+        const sameLists = ['directDns', 'directDnsDomains', 'foreignDns']
+            .every(k => advSettings[k] === chinese[k]);
+        const sameOutbound = advSettings.dnsOutboundDomain === chinese.dnsOutboundDomain
+            || (advSettings.dnsSystemResolveOutbound !== false
+                && advSettings.dnsOutboundDomain === LOCAL_DNS_HOST + ", " + DEFAULT_FOREIGN_DNS);
+        advSettings.dnsPreset = sameLists && sameOutbound ? 'chinese' : 'custom';
+    }
+}
+
+// Follows the (not yet saved) selector: Configure is for Custom only.
+function syncDnsPreset() {
+    const custom = document.getElementById('set-dns-preset').value === 'custom';
+    document.getElementById('btn-dns-configure').style.display = custom ? '' : 'none';
+    updateDnsSummary();
 }
 
 const DNS_LIST_DEFS = [
@@ -5287,11 +5707,14 @@ function parseDnsEntries(str) {
 function updateDnsSummary() {
     const el = document.getElementById('dns-servers-summary');
     if (!el) return;
-    el.textContent = t('dns_summary', {
-        direct: parseDnsEntries(advSettings.directDns).length,
-        domains: parseDnsEntries(advSettings.directDnsDomains).length,
-        proxy: parseDnsEntries(advSettings.foreignDns).length,
-        outbound: parseDnsEntries(advSettings.dnsOutboundDomain).length
+    const select = document.getElementById('set-dns-preset');
+    const s = applyDnsPreset(Object.assign({}, advSettings, { dnsPreset: select ? select.value : advSettings.dnsPreset }));
+    const auto = select && select.value === 'auto';
+    el.textContent = (auto ? t(`dns_preset_${resolveDnsPresetName('auto')}`) + ' · ' : '') + t('dns_summary', {
+        direct: parseDnsEntries(s.directDns).length,
+        domains: parseDnsEntries(s.directDnsDomains).length,
+        proxy: parseDnsEntries(s.foreignDns).length,
+        outbound: parseDnsEntries(s.dnsOutboundDomain).length
     });
 }
 
@@ -5530,18 +5953,24 @@ function bindSettingsToFormView() {
     // DNS group
     document.getElementById('set-localdns').checked = advSettings.localDns || false;
     document.getElementById('set-fakedns-local').checked = advSettings.fakeDnsLocal || false;
-    updateDnsSummary();
+    document.getElementById('set-dns-preset').value =
+        advSettings.dnsPreset === 'auto' || Object.prototype.hasOwnProperty.call(DNS_PRESETS, advSettings.dnsPreset)
+            ? advSettings.dnsPreset : 'custom';
+    syncDnsPreset();
     updateDnsGroupVisibility();
     
     document.getElementById('set-mux').checked = advSettings.mux;
     document.getElementById('set-mux-connections').value = advSettings.mux_connections;
     toggleSubSettingField('set-mux', 'mux-sub-fields');
 
+    document.getElementById('set-auto-spoof').checked = !!advSettings.auto_spoof_sni;
     document.getElementById('set-fragment').checked = advSettings.fragment;
     document.getElementById('set-fragment-packets').value = advSettings.fragment_packets || "tlshello";
     document.getElementById('set-fragment-length').value = advSettings.fragment_length || "50-100";
     document.getElementById('set-fragment-interval').value = advSettings.fragment_interval || "10-20";
+    document.getElementById('set-fragment-maxsplit').value = advSettings.fragment_maxsplit || "";
     toggleSubSettingField('set-fragment', 'fragment-sub-fields');
+    document.getElementById('set-tcpfastopen').checked = !!advSettings.tcpFastOpen;
 
     document.getElementById('set-mtu').value = advSettings.mtu || 1350;
 
@@ -5556,12 +5985,17 @@ function bindSettingsToFormView() {
     document.getElementById('set-networkmode').value = advSettings.networkMode ?? 0;
     refreshUpstreamIfaceOptions(advSettings.upstreamIface);
     document.getElementById('set-allowtether').checked = advSettings.allowTether !== false;
-    document.getElementById('set-rootengine').value = advSettings.rootEngine === 'bpf2socks' ? 'bpf2socks' : 'tun';
+    updateTetherOffloadWarning();
+    document.getElementById('set-rootengine').value =
+        (advSettings.rootEngine === 'bpf2socks' || advSettings.rootEngine === 'tproxy')
+            ? advSettings.rootEngine : 'tun';
     document.getElementById('set-bypassvpn').checked = advSettings.bypassVpnService !== false;
     migrateLanBypassSetting();
     renderLanBypassList();
 
-    if (!Array.isArray(advSettings.routingRules)) advSettings.routingRules = [];
+    // null/missing: never had rules. An empty array is the user's choice and stays.
+    if (advSettings.routingRules == null) advSettings.routingRules = buildRoutingPreset('auto');
+    else if (!Array.isArray(advSettings.routingRules)) advSettings.routingRules = [];
     renderRoutingRules();
     syncDomainStrategyForm();
 
@@ -5600,6 +6034,7 @@ function saveAdvancedSettingsForm(isLangOnly = false) {
     // DNS group
     advSettings.localDns = document.getElementById('set-localdns').checked;
     advSettings.fakeDnsLocal = document.getElementById('set-fakedns-local').checked;
+    advSettings.dnsPreset = document.getElementById('set-dns-preset').value;
     delete advSettings.vpnDns; // removed setting: drop leftovers from older saved configs
     // The three DNS lists are edited in the DNS servers modal (saveDnsModal)
     // and already live on advSettings.
@@ -5607,10 +6042,13 @@ function saveAdvancedSettingsForm(isLangOnly = false) {
     advSettings.mux = document.getElementById('set-mux').checked;
     advSettings.mux_connections = parseInt(document.getElementById('set-mux-connections').value) || 8;
 
+    advSettings.auto_spoof_sni = document.getElementById('set-auto-spoof').checked;
     advSettings.fragment = document.getElementById('set-fragment').checked;
     advSettings.fragment_packets = document.getElementById('set-fragment-packets').value;
     advSettings.fragment_length = document.getElementById('set-fragment-length').value || "50-100";
     advSettings.fragment_interval = document.getElementById('set-fragment-interval').value || "10-20";
+    advSettings.fragment_maxsplit = document.getElementById('set-fragment-maxsplit').value.trim();
+    advSettings.tcpFastOpen = document.getElementById('set-tcpfastopen').checked;
 
     { const m = parseInt(document.getElementById('set-mtu').value, 10); advSettings.mtu = (m >= 1280 && m <= 9000) ? m : 1350; }
 
@@ -5655,7 +6093,10 @@ function saveNetworkSettingsForm() {
     advSettings.enableIPv6 = document.getElementById('set-enableipv6').checked;
     advSettings.enableIPv6ULA = document.getElementById('set-enableipv6ula').checked;
     advSettings.allowTether = document.getElementById('set-allowtether').checked;
-    advSettings.rootEngine = document.getElementById('set-rootengine').value;
+    {
+        const re = document.getElementById('set-rootengine').value;
+        advSettings.rootEngine = (re === 'bpf2socks' || re === 'tproxy') ? re : 'tun';
+    }
     advSettings.bypassVpnService = document.getElementById('set-bypassvpn').checked;
     advSettings.lanProxyCidrs = collectLanProxyCidrs();
     delete advSettings.includeLan;
@@ -5672,19 +6113,42 @@ function saveNetworkSettingsForm() {
 
 // ===== Upstream network interface =====
 // advSettings.upstreamIface: "auto" (default) or an interface name. Read by
-// service.sh (query_settings upstreamIface), which pins Xray's own egress
-// (uid 999909999) to that interface's routing table. IFNAMSIZ is 16 incl. NUL,
-// so a name is at most 15 chars; the charset matches service.sh's check.
+// the native service (iface.c), which always pins Xray's own egress
+// (ip rule uidrange <xray uid> lookup <table>) to the physical network
+// ("auto") or to that interface's routing table. IFNAMSIZ is 16 incl. NUL,
+// so a name is at most 15 chars; the charset matches the native check.
+// "auto_workaround" (the removed "Auto (Workaround)" option) is now plain "auto".
 function sanitizeUpstreamIface(raw) {
     const v = String(raw || '').trim();
-    if (!v || v.toLowerCase() === 'auto') return 'auto';
-    if (v === 'auto_workaround') return v;
+    if (!v || v.toLowerCase() === 'auto' || v === 'auto_workaround') return 'auto';
     return /^[A-Za-z0-9_.-]{1,15}$/.test(v) ? v : 'auto';
 }
 
 // Fills the dropdown with "Auto" plus the interfaces currently present.
 // A saved name that is not up right now is still listed (marked) so opening
 // the tab never silently rewrites the user's choice to "auto".
+// Hardware tethering offload forwards hotspot traffic in the SoC/modem and never reaches netfilter, so clients are
+// neither proxied nor counted (see docs/DEVELOPMENT.md, section 13). Android keeps the user's choice in
+// Settings.Global "tether_offload_disabled" (1 = off; unset/0 = on when the device supports it). Root mode only: the
+// remote WebUI has no shell (the command fails -> warning stays hidden) and non-root routes tethering differently.
+function updateTetherOffloadWarning() {
+    const box = document.getElementById('tether-offload-warning');
+    if (!box) return;
+    const tetherOn = document.getElementById('set-allowtether')?.checked;
+    if (MV_NONROOT || !tetherOn) { box.style.display = 'none'; return; }
+    // The APK bridge reads it through the Android API (no root shell). Other hosts (KernelSU WebUI) fall back to `settings`.
+    if (typeof ksu === 'object' && typeof ksu.tetherOffloadDisabled === 'function') {
+        let v = '?';
+        try { v = String(ksu.tetherOffloadDisabled()).trim(); } catch (e) { /* unreadable: stay hidden */ }
+        box.style.display = (v !== '1' && v !== '?') ? '' : 'none';
+        return;
+    }
+    execShell('settings get global tether_offload_disabled', (out, err, errno) => {
+        const stillWanted = !MV_NONROOT && document.getElementById('set-allowtether')?.checked;
+        box.style.display = (errno === 0 && out !== '1' && stillWanted) ? '' : 'none';
+    });
+}
+
 function refreshUpstreamIfaceOptions(selected, onBuilt) {
     const sel = document.getElementById('set-upstreamiface');
     if (!sel) return;
@@ -5696,12 +6160,8 @@ function refreshUpstreamIfaceOptions(selected, onBuilt) {
         auto.value = 'auto';
         auto.textContent = t('upstream_iface_auto');
         sel.appendChild(auto);
-        const workaround = document.createElement('option');
-        workaround.value = 'auto_workaround';
-        workaround.textContent = t('upstream_iface_auto_workaround');
-        sel.appendChild(workaround);
         const list = names.slice();
-        if (want !== 'auto' && want !== 'auto_workaround' && !present.has(want)) list.push(want);
+        if (want !== 'auto' && !present.has(want)) list.push(want);
         list.forEach(name => {
             const o = document.createElement('option');
             o.value = name;
@@ -6054,6 +6514,8 @@ function _runDragSort(container, item, itemSelector, opts, startY, driver) {
     };
 
     const tick = () => {
+        // The list was rebuilt underneath the drag (e.g. a background subscription update).
+        if (!item.isConnected) return finish(false);
         // Auto-scroll when the finger is near the top/bottom edge of the scroll area.
         const box = scroller === document.scrollingElement || scroller === document.documentElement
             ? { top: 0, bottom: window.innerHeight }
@@ -6080,6 +6542,7 @@ function _runDragSort(container, item, itemSelector, opts, startY, driver) {
         const toIndex = siblings().indexOf(item);
         if (commit && toIndex !== fromIndex && toIndex >= 0) opts.onDrop(fromIndex, toIndex);
         else if (toIndex !== fromIndex && opts.onCancel) opts.onCancel();
+        if (opts.onEnd) opts.onEnd();
     };
 
     rafId = requestAnimationFrame(tick);
@@ -6174,9 +6637,9 @@ function dropCategory(order) {
     renderProfiles();
 }
 
-// A rule with "process" needs Android 10+ (the owner of a connection is looked up through
-// ConnectivityManager.getConnectionOwnerUid / the socket tables) and RouteOnly: without it, sniffing
-// rewrites the destination and the lookup can no longer find the app's socket.
+// A rule with "process" needs Android 10+: the owner of a connection is looked up through
+// ConnectivityManager.getConnectionOwnerUid / the socket tables. RouteOnly is not needed: Xray looks the
+// owner up with the original target, so sniffing cannot break it (XTLS/Xray-core#7623).
 function _ruleHasProcess(rule) {
     const p = rule && rule.process;
     if (Array.isArray(p)) return p.some(x => String(x).trim());
@@ -6187,22 +6650,15 @@ function _ruleMayNotWork(rule) {
     if (!_ruleHasProcess(rule)) return false;
     const k = window.ksu;
     const sdk = (k && typeof k.sdk === 'function') ? Number(k.sdk()) : NaN;
-    if (!isNaN(sdk) && sdk < 29) return true;
-    const cb = document.getElementById('set-routeonly');
-    const routeOnly = cb ? cb.checked : !!advSettings.routeOnly;
-    return !routeOnly;
+    return !isNaN(sdk) && sdk < 29;
 }
-
-// The RouteOnly switch changes the warning of every rule at once.
-document.addEventListener('change', (e) => {
-    if (e.target && e.target.id === 'set-routeonly') renderRoutingRules();
-});
 
 function renderRoutingRules() {
     const container = document.getElementById('routing-rules-container');
     const emptyState = document.getElementById('routing-empty-state');
     if (!container) return;
 
+    const labels = new Map();
     const rules = Array.isArray(advSettings.routingRules) ? advSettings.routingRules : [];
     container.innerHTML = '';
 
@@ -6253,17 +6709,23 @@ function renderRoutingRules() {
         const badge = document.createElement('span');
         const tag = rule.outboundTag || 'proxy';
         let badgeText = tag;
-        if (ROUTING_BUILTIN_TAGS_UI.includes(tag)) {
+        const type = _ruleOutboundType(rule);
+        if (type === 'builtin') {
             badge.className = `routing-rule-outbound-badge tag-${tag}`;
-        } else if (tag.indexOf(POLICY_GROUP_PREFIX) === 0) {
+        } else if (type === 'group') {
             const g = _findPolicyGroup(tag.slice(POLICY_GROUP_PREFIX.length));
             badge.className = `routing-rule-outbound-badge tag-group${g ? '' : ' tag-missing'}`;
             badgeText = g ? g.name : t('opt_outbound_group_missing');
         } else {
             // Saved-node remark: free text, so never put it into the class name.
-            const exists = !!_findNodeByRemark(tag);
-            badge.className = `routing-rule-outbound-badge tag-node${exists ? '' : ' tag-missing'}`;
-            if (!exists) badge.title = t('opt_outbound_node_missing', { name: tag });
+            const target = _resolveRouteNode(rule);
+            badge.className = `routing-rule-outbound-badge tag-node${target ? '' : ' tag-missing'}`;
+            if (!target) badge.title = t('opt_outbound_node_missing', { name: tag });
+            else if (rule.subscriptionId) {
+                const { category, node } = target;
+                if (!labels.has(category)) labels.set(category, _routeNodeLabels(category));
+                badgeText = `[${category}] ${labels.get(category).get(node)}`;
+            }
         }
         badge.textContent = badgeText;
         info.appendChild(badge);
@@ -6315,57 +6777,75 @@ function moveRoutingRule(index, delta) {
     _routingPersistTimer = setTimeout(persistRoutingRules, 800);
 }
 
-// Rebuilds the outboundTag <select>: built-ins first, then every saved node
-// (grouped by category) by remark. If the rule's current target is a node that
-// has since been deleted/renamed it stays selectable and is flagged, so
-// editing the rule never silently rewrites it to "proxy".
-function _populateRuleOutboundSelect(selected) {
-    const sel = document.getElementById('rule-outbound');
-    if (!sel) return;
-    sel.innerHTML = '';
+// Keep a legacy selection name-only until the user explicitly picks a node.
+let _ruleOutbound = null;
 
-    const addOpt = (parent, value, text) => {
-        const o = document.createElement('option');
-        o.value = value;
-        o.textContent = text;
-        parent.appendChild(o);
-    };
-
-    addOpt(sel, 'proxy', t('opt_outbound_proxy'));
-    addOpt(sel, 'direct', t('opt_outbound_direct'));
-    addOpt(sel, 'block', t('opt_outbound_block'));
-
-    const seen = new Set(ROUTING_BUILTIN_TAGS_UI);
-    Object.keys(profiles).forEach(category => {
-        const nodes = (profiles[category]?.nodes || []).filter(n => {
-            const r = _nodeRemark(n);
-            if (!r || seen.has(r)) return false; // built-ins win; first remark wins
-            seen.add(r);
-            return true;
-        });
-        if (!nodes.length) return;
-        const group = document.createElement('optgroup');
-        group.label = category;
-        nodes.forEach(n => addOpt(group, _nodeRemark(n), _nodeRemark(n)));
-        sel.appendChild(group);
-    });
-
+function _populateRuleOutboundSelect(rule = {}) {
+    const picker = document.getElementById('rule-outbound');
+    const summary = picker.querySelector('summary');
+    const list = picker.querySelector('.outbound-options');
+    picker.open = false;
+    list.replaceChildren();
+    _ruleOutbound = _ruleOutboundFields(rule);
+    const selected = _ruleOutbound.outboundTag;
+    const type = _ruleOutboundType(_ruleOutbound);
     const groups = _allPolicyGroups();
-    if (groups.length) {
-        const og = document.createElement('optgroup');
-        og.label = t('opt_outbound_group_label');
-        groups.forEach(g => addOpt(og, POLICY_GROUP_PREFIX + g.id, g.name));
-        sel.appendChild(og);
+    const group = type === 'group' && groups.find(g => POLICY_GROUP_PREFIX + g.id === selected);
+    const target = type === 'node' && _resolveRouteNode(_ruleOutbound);
+    summary.textContent = type === 'group' ? t('opt_outbound_group_missing')
+        : t('opt_outbound_node_missing', { name: selected });
+
+    function addOption(parent, label, value, active, prefix = '') {
+        if (active) summary.textContent = prefix + label;
+        const btn = _mkButton(label, 'btn-menu-trigger', () => {
+            _ruleOutbound = value;
+            summary.textContent = prefix + label;
+            list.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+            btn.setAttribute('aria-pressed', 'true');
+            picker.open = false;
+            summary.focus();
+        });
+        btn.type = 'button';
+        btn.setAttribute('aria-pressed', String(!!active));
+        parent.appendChild(btn);
     }
 
-    if (selected && selected.indexOf(POLICY_GROUP_PREFIX) === 0) {
-        if (!groups.some(g => POLICY_GROUP_PREFIX + g.id === selected)) {
-            addOpt(sel, selected, t('opt_outbound_group_missing'));
-        }
-    } else if (selected && !seen.has(selected)) {
-        addOpt(sel, selected, t('opt_outbound_node_missing', { name: selected }));
+    function addGroup(label, expanded, fill) {
+        const section = document.createElement('details');
+        const header = document.createElement('summary');
+        header.textContent = label;
+        section.appendChild(header);
+        section.ontoggle = () => {
+            if (section.open && section.childElementCount === 1) fill(section);
+        };
+        section.open = expanded;
+        if (expanded) fill(section);
+        list.appendChild(section);
     }
-    sel.value = selected || 'proxy';
+
+    const builtin = type === 'builtin' && selected;
+    addOption(list, t('opt_outbound_proxy'), { outboundTag: 'proxy' }, builtin === 'proxy');
+    addOption(list, t('opt_outbound_direct'), { outboundTag: 'direct' }, builtin === 'direct');
+    addOption(list, t('opt_outbound_block'), { outboundTag: 'block' }, builtin === 'block');
+    addOption(list, t('opt_outbound_drop'), { outboundTag: 'drop' }, builtin === 'drop');
+    for (const [name, cat] of Object.entries(profiles)) {
+        const count = cat?.nodes?.filter(n => !_isGroupNode(n)).length;
+        if (!count) continue;
+        addGroup(`${name} (${count})`, name === target?.category, section => {
+            for (const [n, label] of _routeNodeLabels(name)) {
+                addOption(section, label, { outboundTag: _nodeRemark(n), subscriptionId: cat.id, nodeId: n.id },
+                    n === target?.node, `[${name}] `);
+            }
+        });
+    }
+    if (groups.length) addGroup(t('opt_outbound_group_label'), !!group, section => {
+        groups.forEach(g => addOption(section, g.name, { outboundTag: POLICY_GROUP_PREFIX + g.id }, g === group));
+    });
+    picker.ontoggle = () => {
+        if (!picker.open) return;
+        picker.scrollIntoView({ block: 'nearest' });
+        list.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
+    };
 }
 
 function openAddRoutingRuleModal() {
@@ -6382,7 +6862,7 @@ function openAddRoutingRuleModal() {
     document.getElementById('rule-process').value = '';
     document.getElementById('rule-protocol').value = '';
     document.getElementById('rule-network').value = '';
-    _populateRuleOutboundSelect('proxy');
+    _populateRuleOutboundSelect();
     document.getElementById('routing-rule-modal').style.display = 'block';
 }
 
@@ -6402,7 +6882,7 @@ function editRoutingRule(index) {
     document.getElementById('rule-process').value = rule.process || '';
     document.getElementById('rule-protocol').value = rule.protocol || '';
     document.getElementById('rule-network').value = rule.network || '';
-    _populateRuleOutboundSelect(rule.outboundTag || 'proxy');
+    _populateRuleOutboundSelect(rule);
     document.getElementById('routing-rule-modal').style.display = 'block';
 }
 
@@ -6441,7 +6921,7 @@ function saveRoutingRule() {
         process,
         protocol,
         network: document.getElementById('rule-network').value,
-        outboundTag: document.getElementById('rule-outbound').value,
+        ..._ruleOutbound,
         enabled: currentEditingRuleIndex !== null ? (advSettings.routingRules[currentEditingRuleIndex].enabled !== false) : true
     };
 
@@ -6692,9 +7172,20 @@ function persistRoutingRules() {
 // included (a deliberate reset, unlike a preset import which keeps locked
 // rules). domainStrategy is a separate setting and is left alone.
 async function resetRoutingRulesToDefault() {
-    const ok = await showConfirm(t('confirm_reset_rules'));
+    // The preset picker lives in the confirm dialog only for this question.
+    const select = document.createElement('select');
+    select.id = 'reset-rules-preset';
+    select.style.cssText = 'width:100%; margin-top:14px; padding:10px 14px; font:inherit; font-size:14px;'
+        + 'color:var(--md-on-surface); background:var(--md-surface-3); border:1px solid var(--md-outline); border-radius:var(--md-shape-md);';
+    [['auto', t('dns_preset_auto')], ['global', t('dns_preset_global')], ['china', t('dns_preset_chinese')],
+     ['russia', t('dns_preset_russian')], ['iran', t('dns_preset_iranian')]]
+        .forEach(([value, label]) => select.add(new Option(label, value)));
+    const answer = showConfirm(t('confirm_reset_rules'));
+    document.getElementById('confirm-modal-message').after(select);
+    const ok = await answer;
+    select.remove();
     if (!ok) return;
-    advSettings.routingRules = JSON.parse(ROUTING_RULES_DEFAULTS_JSON);
+    advSettings.routingRules = buildRoutingPreset(select.value);
     renderRoutingRules();
     persistRoutingRules();
     showToast(t('toast_rules_reset'), 'success');
@@ -6798,7 +7289,7 @@ function importRoutingRulesFromJson() {
         process: _normalizeProcessInput(_rtToCsv(raw.process)).tokens.join(','),
         protocol: _rtToCsv(raw.protocol),
         network: raw.network || '',
-        outboundTag: String(raw.outboundTag || 'proxy'),
+        ..._ruleOutboundFields(raw),
         enabled: raw.enabled !== false
     }));
 
@@ -6835,8 +7326,7 @@ function exportRoutingRulesToClipboard() {
         if (protocol.length) obj.protocol = protocol;
         if (rule.network && String(rule.network).trim()) obj.network = rule.network.trim();
 
-        obj.outboundTag = rule.outboundTag || 'proxy';
-        return obj;
+        return Object.assign(obj, _ruleOutboundFields(rule));
     });
 
     const jsonStr = JSON.stringify(exportArr);
@@ -10026,7 +10516,8 @@ const POLICY_GROUP_TYPE_KEYS = {
     random: 'pg_type_random',
     roundRobin: 'pg_type_roundRobin',
     leastPing: 'pg_type_leastPing',
-    leastLoad: 'pg_type_leastLoad'
+    leastLoad: 'pg_type_leastLoad',
+    failover: 'pg_type_failover'
 };
 let currentEditingGroupId = null;
 
@@ -10107,8 +10598,7 @@ function _enabledGroupRuleIds() {
     const ids = new Set();
     (advSettings.routingRules || []).forEach(r => {
         if (!r || r.enabled === false) return;
-        const tag = r.outboundTag || '';
-        if (tag.indexOf(POLICY_GROUP_PREFIX) === 0) ids.add(tag.slice(POLICY_GROUP_PREFIX.length));
+        if (_ruleOutboundType(r) === 'group') ids.add(r.outboundTag.slice(POLICY_GROUP_PREFIX.length));
     });
     return ids;
 }
@@ -10284,7 +10774,7 @@ function _hashNodeId(node, takenIds) {
 
 // One-time conversion of old random ids. Updates the pinned node (activeConfig) as well.
 function _migrateNodeIds() {
-    let changed = false, activeChanged = false;
+    let changed = _ensureSubscriptionIds(), activeChanged = false;
     Object.keys(profiles).forEach(cat => {
         const nodes = profiles[cat]?.nodes || [];
         const taken = new Set(nodes.filter(n => HASH_ID_RE.test(n.id)).map(n => n.id));
@@ -10329,7 +10819,7 @@ function importPendingSublist() {
     const f = shQuote(PENDING_FILE), w = shQuote(PENDING_FILE + '.processing');
     execShell(`[ -f ${f} ] && mv -f ${f} ${w} && cat ${w}`, (out, _err, errno) => {
         if (errno !== 0 || !out) return;
-        let updated = [];
+        let updated = [], routesChanged = false;
         try {
             const perCat = {};
             out.split('\n').forEach(line => {
@@ -10342,11 +10832,14 @@ function importPendingSublist() {
             });
             Object.keys(perCat).forEach(cat => {
                 if (!profiles[cat] || !profiles[cat].url) return;          // category was deleted meanwhile
+                const previous = profiles[cat].nodes;
                 const ok = parseAndAppendNodes(cat, perCat[cat], null, true, true);
+                if (ok && _syncRouteNodes(profiles[cat], previous).changed) routesChanged = true;
                 if (ok) updated.push(cat);
             });
             if (updated.length) {
                 saveProfiles();
+                if (routesChanged) writeFileB64(SETTINGS_FILE, utoa(JSON.stringify(advSettings)));
                 renderProfiles();
                 _refreshIfPolicyGroupsUsed();
                 showToast(t('toast_sublist_updated', { cats: updated.join(', ') }), 'success');

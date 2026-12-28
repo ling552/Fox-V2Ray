@@ -23,18 +23,18 @@ import (
 	"sync"
 	"time"
 
-	"github.com/xtls/xray-core/common"
+	"github.com/xtls/xray-core/app/policy"
+	proxyman "github.com/xtls/xray-core/app/proxyman/outbound"
 	"github.com/xtls/xray-core/common/buf"
 	"github.com/xtls/xray-core/common/errors"
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/protocol"
+	"github.com/xtls/xray-core/common/retry"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/signal"
 	"github.com/xtls/xray-core/common/task"
-	"github.com/xtls/xray-core/core"
-	"github.com/xtls/xray-core/features/policy"
-	"github.com/xtls/xray-core/transport"
-	"github.com/xtls/xray-core/transport/internet"
+	"github.com/xtls/xray-core/core/runtime"
+	"github.com/xtls/xray-core/transport/internet/stat"
 )
 
 const (
@@ -55,14 +55,14 @@ const (
 )
 
 type Client struct {
+	parent        *proxyman.Handler
 	server        *protocol.ServerSpec
 	password      string
-	policyManager policy.Manager
+	policyManager *policy.Instance
 }
 
 func NewClient(ctx context.Context, config *ClientConfig) (*Client, error) {
-	v := core.MustFromContext(ctx)
-	p := v.GetFeature(policy.ManagerType()).(policy.Manager)
+	instance := runtime.MustFromContext(ctx)
 	if config.Server == nil {
 		return nil, errors.New("anytls: no target server found")
 	}
@@ -70,11 +70,16 @@ func NewClient(ctx context.Context, config *ClientConfig) (*Client, error) {
 	if err != nil {
 		return nil, errors.New("anytls: failed to read server spec").Base(err)
 	}
-	return &Client{server: server, password: config.Password, policyManager: p}, nil
+	return &Client{
+		parent:        proxyman.FromContext(ctx),
+		server:        server,
+		password:      config.Password,
+		policyManager: instance.Policy,
+	}, nil
 }
 
-// Process implements features.OutboundHandler.
-func (c *Client) Process(ctx context.Context, link *transport.Link, dialer internet.Dialer) error {
+// Process implements proxy.Outbound.
+func (c *Client) Process(ctx context.Context, link *buf.Link) error {
 	outbounds := session.OutboundsFromContext(ctx)
 	ob := outbounds[len(outbounds)-1]
 	if !ob.Target.IsValid() {
@@ -86,8 +91,15 @@ func (c *Client) Process(ctx context.Context, link *transport.Link, dialer inter
 	ob.Name = "anytls"
 	ob.CanSpliceCopy = 3
 
-	conn, err := dialer.Dial(ctx, c.server.Destination)
-	if err != nil {
+	var conn stat.Connection
+	if err := retry.ExponentialBackoff(5, 100).On(func() error {
+		rawConn, err := c.parent.Transport.Dial(ctx, c.server.Destination)
+		if err != nil {
+			return err
+		}
+		conn = c.parent.WrapStatConn(rawConn)
+		return nil
+	}); err != nil {
 		return errors.New("anytls: failed to reach the server").Base(err)
 	}
 	defer conn.Close()
@@ -272,10 +284,4 @@ func (a *anytlsConn) Write(p []byte) (int, error) {
 func (a *anytlsConn) Close() error {
 	_ = a.writeFrame(cmdFIN, a.streamID, nil)
 	return a.Conn.Close()
-}
-
-func init() {
-	common.Must(common.RegisterConfig((*ClientConfig)(nil), func(ctx context.Context, config interface{}) (interface{}, error) {
-		return NewClient(ctx, config.(*ClientConfig))
-	}))
 }

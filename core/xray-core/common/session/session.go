@@ -2,11 +2,9 @@
 package session // import "github.com/xtls/xray-core/common/session"
 
 import (
-	"context"
 	"math/rand"
 
 	c "github.com/xtls/xray-core/common/ctx"
-	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/geodata"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/protocol"
@@ -21,15 +19,6 @@ func NewID() c.ID {
 		if id != 0 {
 			return id
 		}
-	}
-}
-
-// ExportIDToError transfers session.ID into an error object, for logging purpose.
-// This can be used with error.WriteToLog().
-func ExportIDToError(ctx context.Context) errors.ExportOption {
-	id := c.IDFromContext(ctx)
-	return func(h *errors.ExportOptionHolder) {
-		h.SessionID = uint32(id)
 	}
 }
 
@@ -49,6 +38,9 @@ type Inbound struct {
 	User *protocol.MemoryUser
 	// VlessRoute is the user-sent VLESS UUID's 7th<<8 | 8th bytes.
 	VlessRoute net.Port
+	// OwnerUID is the Android UID owning the client socket, as reported by the bpf2socks bridge.
+	OwnerUID    uint32
+	HasOwnerUID bool
 	// Used by splice copy. Conn is actually internet.Connection. May be nil.
 	Conn net.Conn
 	// Used by splice copy. Timer of the inbound buf copier. May be nil.
@@ -97,12 +89,6 @@ type Content struct {
 
 	// SkipDNSResolve is set from DNS module. the DOH remote server maybe a domain name, this prevents cycle resolving dead loop
 	SkipDNSResolve bool
-}
-
-// Sockopt is the settings for socket connection.
-type Sockopt struct {
-	// Mark of the socket connection.
-	Mark int32
 }
 
 // SetAttribute attaches additional string attributes to content.

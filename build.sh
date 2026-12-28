@@ -37,7 +37,8 @@
 # own key, or put them (plus MV_KEYSTORE_BASE64) in MV2R_KEYSTORE.env (see
 # MV2R_KEYSTORE_env.example); otherwise the debug key is used.
 # NDK: $ANDROID_NDK_HOME (or ANDROID_NDK_LATEST_HOME / ANDROID_NDK_ROOT),
-# else ./android-ndk-r23b. Override the netd xtables lock with MV_XTABLES_LOCK.
+# else ./android-ndk-r23b. busybox and bpf2socks need NDK r27+; they pick the newest r27+ NDK found
+# (also under <sdk>/ndk/*), whatever ANDROID_NDK_HOME says. Override the netd xtables lock with MV_XTABLES_LOCK.
 #
 set -euo pipefail
 
@@ -176,6 +177,40 @@ find_ndk() {
     done
     echo "Android NDK not found: set ANDROID_NDK_HOME (or unpack android-ndk-r23b next to build.sh)" >&2
     exit 1
+}
+
+# Major revision of an NDK directory (Pkg.Revision in source.properties), 0 if unknown.
+ndk_major() {
+    local r; r=$(sed -n 's/^Pkg.Revision *= *\([0-9]*\).*/\1/p' "$1/source.properties" 2>/dev/null | head -n 1)
+    echo "${r:-0}"
+}
+
+# Like find_ndk, but for parts that need a newer NDK (busybox: 16 KB pages; bpf2socks: the BPF object only fits
+# the 512-byte BPF stack with clang 18+, NDK r23's clang 12 overflows it). Scans every NDK we know about (the
+# usual environment variables, ./android-ndk-r23b, and <sdk>/ndk/* of ANDROID_HOME / ANDROID_SDK_ROOT /
+# local.properties / .toolchain) and prints the newest one whose major revision is >= $1.
+find_ndk_min() {
+    local min="$1" d sdk best="" bestrev=0 rev
+    local sdks=("${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$TOOLCHAIN_DIR/android-sdk")
+    sdk=$(sed -n 's/^sdk\.dir=//p' local.properties 2>/dev/null | head -n 1)
+    [[ -n "$sdk" ]] && sdks+=("$sdk")
+    local cands=("${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_LATEST_HOME:-}" "${ANDROID_NDK_ROOT:-}" "./android-ndk-r23b")
+    for sdk in "${sdks[@]}"; do
+        [[ -n "$sdk" && -d "$sdk/ndk" ]] || continue
+        for d in "$sdk"/ndk/*/; do cands+=("${d%/}"); done
+    done
+    for d in "${cands[@]}"; do
+        [[ -n "$d" && -d "$d/toolchains/llvm/prebuilt" ]] || continue
+        rev=$(ndk_major "$d")
+        if (( rev >= min && rev > bestrev )); then best="$d"; bestrev=$rev; fi
+    done
+    if [[ -z "$best" ]]; then
+        echo "an Android NDK r${min}+ is required here, but none was found (checked ANDROID_NDK_HOME, ANDROID_NDK_LATEST_HOME," >&2
+        echo "ANDROID_NDK_ROOT, ./android-ndk-r23b and <sdk>/ndk/*). Install one with ./build.sh --prepare, or:" >&2
+        echo "  sdkmanager \"ndk;27.3.13750724\"   (then export ANDROID_NDK_HOME=<sdk>/ndk/27.3.13750724)" >&2
+        exit 1
+    fi
+    echo "$best"
 }
 
 # native/curl is vendored (curl tool + libcurl + nghttp2/nghttp3/ngtcp2, see native/curl/README.md) and is

@@ -6,6 +6,7 @@
 /module/bin/*/busybox
 /module/bin/*/bpf2socks
 /module/bin/*/bpf2socks.version
+/module/bin/*/busybox.version
 
 # vendored bpf2socks: its Makefile writes here
 /native/bpf2socks/build/

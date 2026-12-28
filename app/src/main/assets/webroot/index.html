@@ -6,7 +6,7 @@
     <title>Fox V2Ray Control Board</title>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link rel="icon" type="image/png" sizes="192x192" href="favicon.png">
-    <link rel="apple-touch-icon" href="favicon.png">
+    <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="neko/layout.css">
     <script src="theme.js"></script>
@@ -254,6 +254,13 @@
 
                 <div class="settings-group-box">
                     <div class="setting-item-row toggle-row">
+                        <label for="set-auto-spoof"><span data-i18n="lbl_auto_spoof">Auto Spoof SNI</span><small data-i18n="hint_auto_spoof">TLS nodes that connect to a domain other than their SNI send that domain as a decoy SNI (decoy222).</small></label>
+                        <input type="checkbox" id="set-auto-spoof">
+                    </div>
+                </div>
+
+                <div class="settings-group-box">
+                    <div class="setting-item-row toggle-row">
                         <h4 data-i18n="group_fragment">Firewall Fragment (Anti-DPI)</h4>
                         <input type="checkbox" id="set-fragment" onchange="toggleSubSettingField('set-fragment', 'fragment-sub-fields')">
                     </div>
@@ -262,6 +269,7 @@
                             <label data-i18n="lbl_frag_packets">Fragment Packets Target</label>
                             <select id="set-fragment-packets">
                                 <option value="tlshello">tlshello</option>
+                                <option value="1-3">1-3</option>
                             </select>
                         </div>
                         <div class="setting-item-row">
@@ -272,6 +280,17 @@
                             <label data-i18n="lbl_frag_interval">Fragment Interval (min-max)</label>
                             <input type="text" id="set-fragment-interval" placeholder="10-20">
                         </div>
+                        <div class="setting-item-row">
+                            <label data-i18n="lbl_frag_maxsplit">Max split</label>
+                            <input type="text" id="set-fragment-maxsplit" placeholder="0">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="settings-group-box">
+                    <div class="setting-item-row toggle-row">
+                        <label for="set-tcpfastopen"><span data-i18n="lbl_tcpfastopen">TCP Fast Open</span><small data-i18n="desc_tcpfastopen">Send data in the SYN of the connection to the server (sockopt.tcpFastOpen). Needs kernel and server support.</small></label>
+                        <input type="checkbox" id="set-tcpfastopen">
                     </div>
                 </div>
 
@@ -349,7 +368,15 @@
 
                         <div class="setting-item-row" id="dns-row-servers">
                             <label><span data-i18n="lbl_dns_servers">DNS servers</span><small id="dns-servers-summary"></small></label>
-                            <button type="button" class="btn-dns-configure" onclick="openDnsModal()" data-i18n="btn_configure">Configure</button>
+                            <select id="set-dns-preset" onchange="syncDnsPreset()">
+                                <option value="auto" data-i18n="dns_preset_auto">Auto (by country)</option>
+                                <option value="global" data-i18n="dns_preset_global">Global</option>
+                                <option value="chinese" data-i18n="dns_preset_chinese">Chinese</option>
+                                <option value="russian" data-i18n="dns_preset_russian">Russian</option>
+                                <option value="iranian" data-i18n="dns_preset_iranian">Iranian</option>
+                                <option value="custom" data-i18n="dns_preset_custom">Custom</option>
+                            </select>
+                            <button type="button" class="btn-dns-configure" id="btn-dns-configure" onclick="openDnsModal()" data-i18n="btn_configure">Configure</button>
                         </div>
 
                         <h4 class="dns-engine-heading" data-i18n="group_dns_engine">DNS Engine Options</h4>
@@ -390,7 +417,7 @@
                         </div>
 
                         <div class="setting-item-row toggle-row" id="row-dns-sysresolve">
-                            <label for="set-dns-sysresolve"><span data-i18n="lbl_dns_sysresolve">Use system DNS resolver to resolve outbound domain</span><small data-i18n="desc_dns_sysresolve">Before connecting, resolve the outbound server's domain with the device's DNS and pin the result in dns.hosts</small></label>
+                            <label for="set-dns-sysresolve"><span data-i18n="lbl_dns_sysresolve">Use system DNS resolver to resolve outbound domain</span><small data-i18n="desc_dns_sysresolve">Resolve the outbound server's domain only with the device's DNS (localdns). The DNS domain outbound list is ignored</small></label>
                             <input type="checkbox" id="set-dns-sysresolve">
                         </div>
 
@@ -454,13 +481,15 @@
                         <label for="set-rootengine"><span data-i18n="lbl_rootengine">Root engine</span><small data-i18n="desc_rootengine">Choose the approach that will proxy your traffic</small></label>
                         <select id="set-rootengine">
                             <option value="tun">TUN</option>
+                            <option value="tproxy">TPROXY</option>
                             <option value="bpf2socks">bpf2socks</option>
                         </select>
                     </div>
                     <div class="setting-item-row toggle-row">
                         <label for="set-allowtether"><span data-i18n="lbl_allowtether">Allow Tether from Proxy</span><small data-i18n="desc_allowtether">Route tethered/hotspot clients through the proxy. Disable to let them bypass the proxy and use the direct connection.</small></label>
-                        <input type="checkbox" id="set-allowtether" checked>
+                        <input type="checkbox" id="set-allowtether" checked onchange="updateTetherOffloadWarning()">
                     </div>
+                    <div class="hosts-panel-warn" id="tether-offload-warning" style="display:none;" data-i18n="warn_tether_offload">Tethering hardware acceleration (offload) looks enabled. It forwards hotspot traffic in hardware and bypasses the proxy, so clients may skip the proxy or lose their connection, especially while the screen is off. Turn it off in Developer options → Tethering hardware acceleration.</div>
                     <div class="setting-item-row toggle-row">
                         <label for="set-bypassvpn"><span data-i18n="lbl_bypassvpn">Bypass VpnService</span><small data-i18n="desc_bypassvpn">Let VpnService handle packets first (tun0 / tun+). Only the VPN app's own outgoing traffic is then handled by Xray.</small></label>
                         <input type="checkbox" id="set-bypassvpn" checked>
@@ -954,6 +983,27 @@
                 </div>
 
                 <div class="settings-group-box">
+                    <h4 data-i18n="about_donate_title">Donate</h4>
+                    <p class="about-intro" data-i18n="about_donate_desc">Magic V2Ray is free. If it is useful to you, you can support its development.</p>
+                    <div class="about-bank">
+                        <div class="about-link-text">
+                            <small data-i18n="about_donate_bank">Bank transfer (Vietnam)</small>
+                            <span><span id="donate-bank-name"></span> · <b id="donate-bank-account"></b></span>
+                            <small id="donate-bank-holder"></small>
+                        </div>
+                        <button type="button" class="btn btn-secondary" onclick="copyDonateAccount()" data-i18n="about_donate_copy">Copy</button>
+                    </div>
+                    <a class="about-link" data-about-link="paypal" href="#" target="_blank" rel="noopener noreferrer" onclick="openExternalLink(event, this)"><span class="about-link-text"><span data-i18n="about_donate_paypal">PayPal (international)</span><small>paypal.me/huskydg</small></span><svg class="about-link-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
+                </div>
+
+                <div class="settings-group-box">
+                    <h4 data-i18n="about_donors_title">Donors</h4>
+                    <p class="about-intro" id="donor-status" hidden></p>
+                    <div id="donor-list"></div>
+                    <button type="button" class="btn btn-secondary" id="donor-retry" onclick="loadDonors()" data-i18n="about_donors_retry" hidden>Try again</button>
+                </div>
+
+                <div class="settings-group-box">
                     <h4 data-i18n="about_links_title">Links &amp; support</h4>
                     <a class="about-link" data-about-link="telegram" href="#" target="_blank" rel="noopener noreferrer" onclick="openExternalLink(event, this)"><span data-i18n="about_link_telegram">Telegram support group</span><svg class="about-link-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
                     <a class="about-link" data-about-link="repo" href="#" target="_blank" rel="noopener noreferrer" onclick="openExternalLink(event, this)"><span data-i18n="about_link_github">Source code on GitHub</span><svg class="about-link-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
@@ -992,6 +1042,7 @@
                     <div class="pinfo-row"><span data-i18n="pinfo_asn">ASN</span><b id="pinfo-asn">-</b></div>
                     <div class="pinfo-row"><span data-i18n="pinfo_node">Node</span><b id="pinfo-node">-</b></div>
                     <div class="pinfo-row"><span data-i18n="pinfo_latency">Response time</span><b id="pinfo-latency">-</b></div>
+                    <div class="pinfo-row"><span data-i18n="pinfo_server">Server response (HTTP)</span><b id="pinfo-server">-</b></div>
                 </div>
 
                 <div class="settings-group-box" id="pinfo-box-loc">
@@ -1797,6 +1848,39 @@ extras  uri, name, exclude</pre>
                             <option value="h3">h3</option>
                         </select>
                     </div>
+                    <div class="edit-item-field" id="spoof-toggle-field">
+                        <div class="setting-item-row toggle-row">
+                            <label for="edit-spoof-enabled"><span data-i18n="lbl_spoof">Spoof SNI</span><small data-i18n="hint_spoof">Fake SNI sent before the real handshake.</small></label>
+                            <input type="checkbox" id="edit-spoof-enabled" onchange="onSpoofToggle()">
+                        </div>
+                    </div>
+                    <div id="spoof-fields" style="display:none">
+                    <div class="edit-item-field">
+                        <label data-i18n="lbl_spoof_domain">Spoof domain</label>
+                        <input type="text" id="edit-spoof" placeholder="www.speedtest.com">
+                    </div>
+                    <div class="edit-item-field">
+                        <label data-i18n="lbl_spoof_method">Spoof method</label>
+                        <select id="edit-spoof-method" onchange="updateSpoofUi()">
+                            <option value="wrong-sequence">wrong-sequence</option>
+                            <option value="wrong-checksum">wrong-checksum</option>
+                            <option value="wrong-ack">wrong-ack</option>
+                            <option value="wrong-md5">wrong-md5</option>
+                            <option value="wrong-timestamp">wrong-timestamp</option>
+                            <option value="low-ttl">low-ttl</option>
+                            <option value="decoy222">decoy222 (non-root)</option>
+                        </select>
+                    </div>
+                    <div class="edit-item-field">
+                        <label data-i18n="lbl_spoof_count">Spoof count</label>
+                        <input type="number" id="edit-spoof-count" min="1" step="1" placeholder="1">
+                    </div>
+                    <div class="edit-item-field">
+                        <label data-i18n="lbl_spoof_ttl">Spoof TTL</label>
+                        <input type="number" id="edit-spoof-ttl" min="1" max="255" step="1" placeholder="auto">
+                        <small class="field-hint" data-i18n="hint_spoof_ttl">low-ttl and decoy222: IP TTL of the fake packet, lower than the hop count to the server. Empty: measured automatically.</small>
+                    </div>
+                    </div>
                 </div>
 
                 <div id="subfields-tls-only" class="conditional-fields">
@@ -1990,11 +2074,10 @@ extras  uri, name, exclude</pre>
 
                 <div class="edit-item-field">
                     <label data-i18n="lbl_outbound_tag">outboundTag</label>
-                    <select id="rule-outbound">
-                        <option value="proxy" data-i18n="opt_outbound_proxy">proxy</option>
-                        <option value="direct" data-i18n="opt_outbound_direct">direct</option>
-                        <option value="block" data-i18n="opt_outbound_block">block</option>
-                    </select>
+                    <details id="rule-outbound">
+                        <summary></summary>
+                        <div class="outbound-options"></div>
+                    </details>
                 </div>
             </div>
         </div>
@@ -2238,6 +2321,7 @@ extras  uri, name, exclude</pre>
                         <option value="roundRobin" data-i18n="pg_type_roundRobin">Round robin (roundRobin)</option>
                         <option value="leastPing" data-i18n="pg_type_leastPing">Lowest ping (leastPing)</option>
                         <option value="leastLoad" data-i18n="pg_type_leastLoad">Most stable (leastLoad)</option>
+                        <option value="failover" data-i18n="pg_type_failover">Failover (node order)</option>
                     </select>
                 </div>
                 <div class="edit-item-field">

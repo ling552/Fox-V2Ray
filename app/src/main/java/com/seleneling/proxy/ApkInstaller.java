@@ -22,7 +22,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
-import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.URL;
 import java.util.ArrayList;
@@ -32,7 +31,8 @@ import java.util.Set;
 
 /**
  * In-app update: downloads the new APK into the app cache (cacheDir/updates/update.apk) and installs it with
- * {@link PackageInstaller}, without opening a browser.
+ * {@link PackageInstaller}, without opening a browser. The download goes through the engine's SOCKS inbound while
+ * the proxy runs ({@link LocalProxy}) and falls back to a direct connection.
  *
  * The address is NOT taken from the WebUI: it is read from the last good update check (see
  * {@link UpdateChecker#apkUrls}), so the page cannot make the app download an arbitrary file.
@@ -58,8 +58,6 @@ final class ApkInstaller {
     private static final int CONNECT_TIMEOUT_MS = 15_000;
     /** A tunnel can stall for a while without dropping: 67 MB over a slow line. */
     private static final int READ_TIMEOUT_MS = 60_000;
-    /** The engine's SOCKS inbound in root mode (socks-test-in). */
-    private static final int ROOT_SOCKS_PORT = 808;
     private static final long PROGRESS_EVERY_MS = 250;
 
     private static final Object LOCK = new Object();
@@ -152,30 +150,25 @@ final class ApkInstaller {
             apk.delete();
             String lastError = "download failed";
             boolean ok = false;
-            // On a censored network the engine is the only route that works: this
-            // app IS the proxy, and its own sockets go out directly, which is why
-            // the browser could download an update the app could not. Route the
-            // download through the engine when it is up, then try direct.
-            Proxy viaEngine = engineProxy(app);
+            final Proxy[] routes = LocalProxy.order(app);     // through the running proxy first, then directly
+            outer:
             for (String u : mirrorsOf(urls)) {
-                if (cancelled) throw new IOException("cancelled");
-                for (Proxy route : new Proxy[]{viaEngine, null}) {
-                    if (route == null && viaEngine == null) continue;
+                for (Proxy proxy : routes) {
                     if (cancelled) throw new IOException("cancelled");
                     try {
-                        download(u, part, apk, route);
+                        download(u, part, apk, proxy);
                         emit("verifying", 100, apk.length(), apk.length(), null, null);
                         String bad = verify(app, apk, expectedCode);
                         if (bad == null) {
                             ok = true;
-                            break;
+                            break outer;
                         }
                         lastError = bad;
                         apk.delete();
                         part.delete();
                     } catch (IOException e) {
                         if (cancelled) throw e;
-                        lastError = hostOf(u) + ": " + message(e);
+                        lastError = (proxy == Proxy.NO_PROXY ? "" : "proxy ") + hostOf(u) + ": " + message(e);
                         apk.delete();
                         // .part is left alone: the next address resumes from it
                         // instead of moving 67 MB again over a link that stuttered.
@@ -194,10 +187,10 @@ final class ApkInstaller {
 
     // ------------------------------------------------------------------ download
 
-    private static void download(String address, File part, File dest, Proxy via) throws IOException {
+    private static void download(String address, File part, File dest, Proxy proxy) throws IOException {
         long have = part.isFile() ? part.length() : 0;
         URL url = new URL(address);
-        HttpURLConnection conn = (HttpURLConnection) (via == null ? url.openConnection() : url.openConnection(via));
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection(proxy);
         try {
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
             conn.setReadTimeout(READ_TIMEOUT_MS);
@@ -249,28 +242,6 @@ final class ApkInstaller {
             if (!part.renameTo(dest)) throw new IOException("cannot store the download");
         } finally {
             conn.disconnect();
-        }
-    }
-
-    /**
-     * The engine's loopback SOCKS inbound, or null when it is not there. Downloads
-     * that go through it follow the user's own tunnel instead of the bare network.
-     */
-    private static Proxy engineProxy(Context c) {
-        try {
-            InetSocketAddress addr;
-            if (RunMode.isNonRoot(c)) {
-                String spec = NonRootEnv.socksLoopback(c);
-                if (spec == null) return null;
-                int i = spec.lastIndexOf(':');
-                if (i <= 0) return null;
-                addr = new InetSocketAddress(spec.substring(0, i), Integer.parseInt(spec.substring(i + 1)));
-            } else {
-                addr = new InetSocketAddress("127.0.0.1", ROOT_SOCKS_PORT);
-            }
-            return addr.isUnresolved() ? null : new Proxy(Proxy.Type.SOCKS, addr);
-        } catch (Throwable t) {
-            return null;
         }
     }
 

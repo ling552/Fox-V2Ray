@@ -266,6 +266,8 @@ header h1 {
     min-width: 0;
 }
 .pinfo-panel.loading .pinfo-row > b { opacity: .4; }
+.pinfo-row > b.ok { color: var(--md-success); }
+.pinfo-row > b.error { color: var(--md-error); }
 
 /* Inline loading row shown under a subscription category while it is fetched */
 .category-loading {
@@ -475,6 +477,37 @@ header h1 {
     color: var(--md-outline);
 }
 .about-link-icon { flex-shrink: 0; color: var(--md-outline); }
+
+.about-bank {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 4px;
+    padding: 12px 14px;
+    background: var(--md-surface-2);
+    border-radius: var(--md-shape-sm);
+    font-size: 14px;
+    color: var(--md-on-surface);
+}
+.about-bank b { user-select: all; }
+.about-bank .btn { flex: none; width: auto; }
+.about-donor {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 2px;
+    border-bottom: 1px solid var(--md-outline-variant);
+    font-size: 14px;
+    color: var(--md-on-surface);
+    text-decoration: none;
+}
+.about-donor:last-child { border-bottom: none; }
+a.about-donor .about-donor-name { color: var(--md-primary); }
+.about-donor-name { min-width: 0; overflow-wrap: anywhere; }
+.about-donor-amount { flex: none; color: var(--md-on-surface-variant); }
+
+#donor-retry[hidden] { display: none; }
 
 .about-license {
     margin: 12px 0 0;
@@ -1340,7 +1373,7 @@ textarea::placeholder { color: var(--md-outline); }
 .settings-group-box {
     background: var(--md-surface-1);
     border: 1px solid var(--md-outline-variant);
-    border-radius: var(--md-shape-lg);
+    border-radius: var(--md-shape-xl);
     padding: 20px;
     margin-bottom: 12px;
     overflow: hidden;
@@ -1900,6 +1933,27 @@ textarea::placeholder { color: var(--md-outline); }
 .edit-item-field select {
     cursor: pointer;
 }
+#rule-outbound summary {
+    cursor: pointer;
+    list-style: none;
+    padding: 8px 0;
+    overflow-wrap: anywhere;
+}
+#rule-outbound summary::-webkit-details-marker { display: none; }
+#rule-outbound summary::after { content: '▷'; float: right; font-weight: bold; }
+#rule-outbound[open] > summary::after,
+#rule-outbound details[open] > summary::after { content: '▽'; }
+.outbound-options { max-height: 40vh; overflow-y: auto; }
+.outbound-options .btn-menu-trigger {
+    width: 100%;
+    min-height: 40px;
+    font-size: 16px;
+    text-align: start;
+    overflow-wrap: anywhere;
+}
+.outbound-options details button { padding-inline-start: 20px; }
+.outbound-options button[aria-pressed="true"] { color: var(--md-primary); font-weight: bold; }
+
 .edit-item-field input::placeholder { color: var(--md-outline); }
 
 .edit-item-field textarea {
@@ -2549,7 +2603,7 @@ textarea.pro-config-input {
 .config-item.builtin-node {
     background: rgba(var(--md-on-surface-rgb), 0.04);
     border: 1px solid var(--md-outline-variant);
-    border-radius: 12px;
+    border-radius: var(--md-shape-xl);
     margin-bottom: 12px;
     overflow: hidden;
 }
@@ -2980,6 +3034,7 @@ textarea.pro-config-input {
 }
 
 #dns-leak-warning { margin-bottom: 16px; }
+#tether-offload-warning { margin: 0 0 16px; }
 
 /* ===== App wallpaper (App settings → Background image) =====
    The picture is the root element's own background, so the browser paints it on
@@ -3031,9 +3086,6 @@ html.bg-top-frost.has-bg header {
     background: transparent;
     -webkit-backdrop-filter: blur(var(--mv-glass-blur)) saturate(180%);
     backdrop-filter: blur(var(--mv-glass-blur)) saturate(180%);
-}
-html.has-bg .settings-group-box {
-    border-radius: var(--md-shape-xl);
 }
 html.has-bg .settings-form-panel > h3,
 html.has-bg .dash-title,
@@ -3116,13 +3168,12 @@ html.has-bg .node-dropdown-menu {
 }
 html.has-bg .config-item.builtin-node {
     background: var(--md-surface-1);
-    border-radius: var(--md-shape-xl);
 }
 html.has-bg .config-item.builtin-node.selected {
     background: linear-gradient(rgba(var(--md-primary-rgb), 0.16), rgba(var(--md-primary-rgb), 0.16)), var(--md-surface-1);
 }
 /* Collapsed category: the hidden .nodes-list is the last child, so round the header on all sides */
-html.has-bg .category-group:has(> .nodes-list[style*="display: none"]) > .category-header {
+.category-group:has(> .nodes-list[style*="display: none"]) > .category-header {
     border-radius: var(--md-shape-xl);
     border-bottom-color: transparent;
 }
@@ -3706,6 +3757,12 @@ html.row-sorting, html.row-sorting body { overscroll-behavior: none; }
     outline: 2px solid var(--md-primary);
     outline-offset: -2px;
 }
+/* Node rows are dragged by long press: holding one must not select its text or open a callout. */
+.nodes-list .config-item {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
 /* While a category is dragged, collapse every node list so the groups are short. */
 .sorting-categories .nodes-list { display: none !important; }
 .sorting-categories, .sorting-categories * { -webkit-user-select: none; user-select: none; }
@@ -3800,30 +3857,30 @@ select option {
 .sub-usage-expire { color: var(--text-muted); }
 .sub-usage-expire.expired { color: #e5484d; }
 
-/* ===== Rounded corners with a wallpaper: usage row + selected-node stripe ===== */
+/* ===== Rounded category cards: usage row + selected-node stripe ===== */
 /* A subscription's usage row sits between the header and the (hidden) node list, so when the
    category is collapsed the row — not the header — is the bottom edge of the rounded card. */
-html.has-bg .category-group:has(> .sub-usage-row):has(> .nodes-list[style*="display: none"]) > .category-header {
+.category-group:has(> .sub-usage-row):has(> .nodes-list[style*="display: none"]) > .category-header {
     border-radius: var(--md-shape-xl) var(--md-shape-xl) 0 0;
     border-bottom-color: var(--md-outline-variant);
 }
-html.has-bg .category-group:has(> .nodes-list[style*="display: none"]) > .sub-usage-row {
+.category-group:has(> .nodes-list[style*="display: none"]) > .sub-usage-row {
     border-radius: 0 0 var(--md-shape-xl) var(--md-shape-xl);
     border-bottom-color: transparent;
 }
 /* Keep the usage text clear of the rounded corners */
-html.has-bg .sub-usage-row { padding-left: 24px; padding-right: 24px; }
+.sub-usage-row { padding-left: 24px; padding-right: 24px; }
 
 /* The 3px selected/hover stripe is square, so on the last node it poked out of the card's rounded
    bottom-left corner. Give the stripe's box the same corner radius and draw the 3px with a
    gradient, so the curve clips it. */
-html.has-bg .category-group .config-item:last-child::before {
+.category-group .config-item:last-child::before {
     width: var(--md-shape-xl);
     border-bottom-left-radius: var(--md-shape-xl);
     background: transparent;
 }
-html.has-bg .category-group .config-item.selected:last-child::before,
-html.has-bg .category-group .config-item:last-child:hover::before {
+.category-group .config-item.selected:last-child::before,
+.category-group .config-item:last-child:hover::before {
     background: linear-gradient(to right, var(--md-primary) 3px, transparent 3px);
 }
 
@@ -4659,3 +4716,16 @@ html.bg-panel-clear.has-bg .mini-confirm-card {
 }
 .mini-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .mini-confirm-actions .btn { min-height: 36px; padding: 6px 16px; border-radius: 999px; font-size: 13px; }
+
+/* The UI behaves like an app: no text highlight or long-press callout on labels, buttons and cards.
+   Fields, logs and code blocks stay selectable so their text can be copied or pasted. */
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea, [contenteditable="true"],
+.log-output, .log-output *, pre, pre * { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+
+/* Right-to-left languages: addresses, URIs and code stay left-to-right. */
+[dir="rtl"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+[dir="rtl"] textarea,
+[dir="rtl"] pre,
+[dir="rtl"] code,
+[dir="rtl"] .dns-item-text { direction: ltr; text-align: left; }
