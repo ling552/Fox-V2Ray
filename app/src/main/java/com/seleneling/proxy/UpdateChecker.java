@@ -24,6 +24,7 @@ import java.net.Proxy;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 /**
  * Update check against {@link #UPDATE_URL} (stable) or {@link #ALPHA_UPDATE_URL} (alpha builds).
@@ -76,6 +77,11 @@ final class UpdateChecker {
     private static final int MAX_BYTES = 64 * 1024;     // update.json is a few hundred bytes
     private static final int MAX_NOTES_BYTES = 256 * 1024; // CHANGELOG.md
     private static final int MAX_NOTES_CHARS = 20_000;
+    /** Release notes live in the repository's CHANGELOG.md: one "# ... vX.Y.Z ..." section per release. */
+    private static final String CHANGELOG_URL =
+            "https://raw.githubusercontent.com/ling552/Fox-V2Ray/refs/heads/main/CHANGELOG.md";
+    /** How often a cached update whose release notes are missing is refreshed inside the 12 h window. */
+    private static final long NOTES_RETRY_MS = TimeUnit.HOURS.toMillis(6);
 
     static final String CHANNEL = "mv_update";
     private static final int NOTIF_ID = 4;
@@ -87,6 +93,7 @@ final class UpdateChecker {
     private static final String K_LAST_RESULT = "last_result";
     private static final String K_NOTIFIED = "notified_code";
     private static final String K_NOTIFIED_VER = "notified_version";
+    private static final String K_NOTES_RETRY = "notes_retry";
 
     private static final Object LOCK = new Object();
     private static boolean autoRunning;
@@ -139,7 +146,7 @@ final class UpdateChecker {
         JSONObject cur = current(c);
         JSONObject res = new JSONObject();
         try {
-            String body = fetchFirst(c, updateUrls(cur), MAX_BYTES);
+            String body = fetchFirst(c, updateUrls(cur), MAX_BYTES, "application/json");
             JSONObject j = new JSONObject(body);
             int code = j.optInt("versionCode", 0);
             String version = j.optString("version", "").trim();
@@ -166,7 +173,7 @@ final class UpdateChecker {
             res.put("universalUrl", universal);
             String changelog = httpsOrEmpty(j.optString("changelog", ""));
             res.put("changelog", changelog);
-            res.put("notes", notes(c, j, changelog, avail));
+            res.put("notes", notes(c, j, version, avail));
             res.put("checkedAt", System.currentTimeMillis());
             res.put("current", cur);
             sp(c).edit()
@@ -234,6 +241,10 @@ final class UpdateChecker {
                 // The app may have been updated since: re-evaluate against the installed version.
                 r.put("available", isNewer(r.optInt("versionCode", 0), r.optString("version", ""), cur));
                 r.put("current", cur);
+                // a result cached by an older build can carry the wrong text (the release-metadata JSON)
+                String notes = cleanNotes(r.optString("notes", ""));
+                if (notes.isEmpty()) r.remove("notes");
+                else r.put("notes", notes);
                 out.put("last", r);
             }
         } catch (JSONException ignored) {
@@ -242,21 +253,89 @@ final class UpdateChecker {
     }
 
     /**
-     * Release notes for the update popup: the optional "notes" text of update.json, else the text of the
-     * "changelog" URL. Best effort - a failure here never fails the check (the popup then has no body).
-     * Only fetched when an update is actually available.
+     * Release notes for the update popup, as Markdown for the WebUI's renderer. The optional "notes" text of
+     * update.json wins, then an optional "notesUrl" file, then the section for this version of the
+     * repository's CHANGELOG.md.
+     *
+     * The "changelog" URL of update.json is a GitHub release HTML page and is deliberately NOT fetched here:
+     * with the "Accept: application/json" header this class used to send, GitHub answers that page with a
+     * small release-metadata JSON object (tag_name, edit_url, authenticity tokens) instead of HTML, and the
+     * popup rendered that JSON as if it were the release notes. Best effort - a failure here never fails
+     * the check (the popup then says there are no notes). Only fetched when an update is available.
      */
-    private static String notes(Context c, JSONObject j, String changelogUrl, boolean available) {
+    private static String notes(Context c, JSONObject j, String version, boolean available) {
         if (!available) return "";
-        String n = j.optString("notes", "").trim();
-        if (n.isEmpty() && !changelogUrl.isEmpty()) {
+        String n = cleanNotes(j.optString("notes", ""));
+        if (n.isEmpty()) {
+            String custom = httpsOrEmpty(j.optString("notesUrl", ""));
+            if (!custom.isEmpty()) {
+                try {
+                    n = cleanNotes(fetchFirst(c, mirrors(custom), MAX_NOTES_BYTES, "text/plain, text/markdown, */*"));
+                } catch (IOException e) {
+                    n = "";
+                }
+            }
+        }
+        if (n.isEmpty()) {
             try {
-                n = fetchFirst(c, mirrors(changelogUrl), MAX_NOTES_BYTES).trim();
+                String md = fetchFirst(c, mirrors(CHANGELOG_URL), MAX_NOTES_BYTES, "text/plain, */*");
+                n = changelogSection(md, version);
             } catch (IOException e) {
                 n = "";
             }
         }
         return n.length() > MAX_NOTES_CHARS ? n.substring(0, MAX_NOTES_CHARS) : n;
+    }
+
+    /**
+     * The section of CHANGELOG.md for one release: from the top-level heading that names the version up to the
+     * next top-level heading. Headings look like "# Fox V2Ray v7.1.0 Release Notes"; the version only matches
+     * as a whole token, so "v7.1.0" never picks up "v7.1.01". Returns "" when no section names the version.
+     */
+    private static String changelogSection(String md, String version) {
+        if (md == null || md.isEmpty() || version == null || version.isEmpty()) return "";
+        String[] lines = md.replace("\r", "").split("\n", -1);
+        Pattern v = Pattern.compile("(?<![0-9A-Za-z.])" + Pattern.quote(version) + "(?![0-9A-Za-z.])");
+        int start = -1, end = lines.length;
+        for (int i = 0; i < lines.length; i++) {
+            if (!lines[i].startsWith("# ")) continue;
+            if (start < 0) {
+                if (v.matcher(lines[i]).find()) start = i;
+            } else {
+                end = i;
+                break;
+            }
+        }
+        if (start < 0) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = start; i < end; i++) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(lines[i]);
+        }
+        return cleanNotes(sb.toString());
+    }
+
+    /**
+     * Rejects text that is not release notes: the GitHub release-metadata JSON object the release page answers
+     * with when asked for JSON, or an HTML page. Builds up to v7.1.0 stored that JSON as "notes", so results
+     * cached by them are cleaned here when read back as well.
+     */
+    private static String cleanNotes(String s) {
+        s = s == null ? "" : s.trim();
+        if (s.isEmpty()) return "";
+        if (s.charAt(0) == '{' && s.charAt(s.length() - 1) == '}') {
+            try {
+                JSONObject o = new JSONObject(s);
+                if (o.has("tag_name") || o.has("update_url") || o.has("update_authenticity_token")
+                        || o.has("delete_url") || o.has("delete_authenticity_token") || o.has("edit_url")) {
+                    return "";
+                }
+            } catch (JSONException e) {
+                // not JSON after all: keep it
+            }
+        }
+        if (s.regionMatches(true, 0, "<!doctype html", 0, 14) || s.regionMatches(true, 0, "<html", 0, 5)) return "";
+        return s;
     }
 
     /** The URL itself, then the same file through the proxy mirror when it is a raw.githubusercontent.com link. */
@@ -276,12 +355,12 @@ final class UpdateChecker {
      * Returns the first successful answer; if all fail, the error lists each address and why. While the proxy is
      * running every address is tried through it first (see {@link LocalProxy}), then directly.
      */
-    private static String fetchFirst(Context c, String[] addresses, int maxBytes) throws IOException {
+    private static String fetchFirst(Context c, String[] addresses, int maxBytes, String accept) throws IOException {
         StringBuilder errors = new StringBuilder();
         for (Proxy proxy : LocalProxy.order(c)) {
             for (String a : addresses) {
                 try {
-                    return fetch(a, maxBytes, proxy);
+                    return fetch(a, maxBytes, proxy, accept);
                 } catch (IOException e) {
                     if (errors.length() > 0) errors.append("; ");
                     errors.append(proxy == Proxy.NO_PROXY ? "" : "proxy ").append(hostOf(a)).append(": ")
@@ -312,7 +391,7 @@ final class UpdateChecker {
         return base + (base.indexOf('?') < 0 ? '?' : '&') + "nocache=" + nowMs + frag;
     }
 
-    private static String fetch(String address, int maxBytes, Proxy proxy) throws IOException {
+    private static String fetch(String address, int maxBytes, Proxy proxy, String accept) throws IOException {
         HttpURLConnection conn = (HttpURLConnection) new URL(noCacheUrl(address, System.currentTimeMillis())).openConnection(proxy);
         try {
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
@@ -321,7 +400,7 @@ final class UpdateChecker {
             conn.setDefaultUseCaches(false);
             conn.setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0");
             conn.setRequestProperty("Pragma", "no-cache");
-            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("Accept", accept);
             conn.setRequestProperty("User-Agent", "MagicV2Ray-update-check");
             int code = conn.getResponseCode();
             if (code != HttpURLConnection.HTTP_OK) throw new IOException("HTTP " + code);
@@ -347,10 +426,33 @@ final class UpdateChecker {
         final Context app = c.getApplicationContext() != null ? c.getApplicationContext() : c;
         syncJob(app);
         if (!autoEnabled(app)) return;
-        long last = sp(app).getLong(K_LAST_CHECK, 0);
+        SharedPreferences p = sp(app);
+        long last = p.getLong(K_LAST_CHECK, 0);
         long now = System.currentTimeMillis();
-        if (last <= now && now - last < MIN_INTERVAL_MS) return;
+        if (last <= now && now - last < MIN_INTERVAL_MS && !needsNotesRefresh(p, now)) return;
         runAuto(app, null);
+    }
+
+    /**
+     * A cached check that announced an update but carries no usable release notes (a result cached by an older
+     * build, or a CHANGELOG that was unreachable at the time) is refreshed in the background even inside the
+     * 12 h window, at most once per {@link #NOTES_RETRY_MS} so an unreachable changelog never turns into a
+     * request on every app start.
+     */
+    private static boolean needsNotesRefresh(SharedPreferences p, long now) {
+        try {
+            String last = p.getString(K_LAST_RESULT, "");
+            if (last.isEmpty()) return false;
+            JSONObject r = new JSONObject(last);
+            if (!r.optBoolean("ok") || !r.optBoolean("available")) return false;
+            if (!cleanNotes(r.optString("notes", "")).isEmpty()) return false;
+            long tried = p.getLong(K_NOTES_RETRY, 0);
+            if (tried <= now && now - tried < NOTES_RETRY_MS) return false;
+            p.edit().putLong(K_NOTES_RETRY, now).apply();
+            return true;
+        } catch (JSONException e) {
+            return false;
+        }
     }
 
     /** Runs one automatic check on a worker thread (one at a time) and notifies when there is news. */

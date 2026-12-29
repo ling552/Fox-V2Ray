@@ -10,7 +10,10 @@
    number, never content-derived, so a longer status line cannot move anything. */
 
 /* ---- what the neko layout replaces ------------------------------------- */
-html[data-layout="neko"] header,
+/* Only the page's own top bar: a bare "header" also matched every
+   <header class="modal-header">, so in neko layout no modal had a title, a back
+   button or the check-mark save button. */
+html[data-layout="neko"] .container > header,
 html[data-layout="neko"] .bottom-nav,
 html[data-layout="neko"] .dash-head,
 html[data-layout="neko"] #profiles-section {

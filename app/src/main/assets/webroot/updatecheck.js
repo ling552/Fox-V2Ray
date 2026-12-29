@@ -80,12 +80,31 @@
     }
 
     // ---- popup
+    // Release notes are Markdown. Anything that is not notes is dropped: the GitHub release-metadata JSON
+    // object (tag_name / edit_url / authenticity tokens) that an older build stored as "notes" when it asked
+    // the release page for JSON, or an HTML page.
+    function usableNotes(src) {
+        var s = String(src == null ? '' : src).trim();
+        if (!s) return '';
+        if (s.charAt(0) === '{') {
+            try {
+                var o = JSON.parse(s);
+                if (o && typeof o === 'object' && (o.tag_name || o.update_url || o.edit_url
+                        || o.update_authenticity_token || o.delete_url || o.delete_authenticity_token)) return '';
+            } catch (e) { /* not JSON after all */ }
+        }
+        if (/^<!doctype\s+html|^<html[\s>]/i.test(s)) return '';
+        return s;
+    }
+    var modalNotesKey = null;
     function showModal(upd) {
         var ov = $('update-modal-overlay');
         if (!ov) return;
         $('update-modal-sub').textContent = t('update_modal_sub', { version: upd.version, code: upd.versionCode });
         var box = $('update-modal-notes');
-        if (upd.notes) box.innerHTML = markdown(upd.notes);
+        var notes = usableNotes(upd.notes);
+        modalNotesKey = tok(upd) + '\u0000' + notes;
+        if (notes) box.innerHTML = markdown(notes);
         else box.innerHTML = '<p class="update-notes-empty">' + esc(t('update_notes_none')) + '</p>';
         box.scrollTop = 0;
         $('update-modal-dl').style.display = safeUrl(upd.url) ? '' : 'none';
@@ -195,7 +214,17 @@
     };
 
     // called by the host when a background check finished (MainActivity.updateChanged)
-    window.onUpdateInfo = function () { loadInfo(); render(); maybeShowModal(); };
+    window.onUpdateInfo = function () {
+        loadInfo();
+        render();
+        var upd = newer(), ov = $('update-modal-overlay');
+        if (upd && ov && ov.style.display === 'flex' && shownFor === tok(upd)) {
+            // the popup is already open for this version: refresh it when the release notes just arrived
+            if (modalNotesKey !== tok(upd) + '\u0000' + usableNotes(upd.notes)) showModal(upd);
+            return;
+        }
+        maybeShowModal();
+    };
 
     function init() {
         if (!$('update-box')) return;

@@ -31,6 +31,12 @@ final class ModuleInstaller {
     /** The control front-end: `<HELPER> proxy_control <verb>`. */
     static final String HELPER = MODDIR + "/bin/xhuskydg_helper";
 
+    /** User data files the WebUI keeps in DATADIR (also the names used in non-root's files/data). */
+    private static final String[] USER_DATA_FILES = {
+            "profiles.base64", "settings.base64", "active_config.txt", "ip_hunt.list",
+            "hosts", "bypassIface.txt", "excludelist.txt", "webui_remote.json"
+    };
+
     enum Status {OK, NO_ROOT, NO_MODULE, FAILED}
 
     static final class Outcome {
@@ -97,6 +103,8 @@ final class ModuleInstaller {
         }
         Log.i(TAG, "module " + version + " present, serviceUp=" + serviceUp);
 
+        adoptNonRootData(ctx);
+
         // busybox applets for the WebUI shell. Additive only (never xray / helper / curl), idempotent.
         NonRootEnv.installBusybox(ctx, new java.io.File(ctx.getApplicationInfo().nativeLibraryDir));
 
@@ -106,6 +114,47 @@ final class ModuleInstaller {
             if (why != null) return new Outcome(Status.FAILED, why);
         }
         return new Outcome(Status.OK, "");
+    }
+
+    /**
+     * Carries a previous non-root install's data into {@link #DATADIR} when the app starts in root
+     * mode. Non-root mode stores profiles and settings in the app's private files/data (NonRootEnv);
+     * root mode reads /data/adb/magic_v2ray. On the first root start after the module was flashed
+     * the root directory is empty and every subscription would look lost, so copy every user file
+     * that the root directory does not already have (root data always wins; nothing is
+     * overwritten), as root. Never throws; a failure is only logged and leaves the app as it was.
+     */
+    static void adoptNonRootData(Context ctx) {
+        try {
+            java.io.File src = NonRootEnv.datadir(ctx);
+            java.io.File marker = new java.io.File(src, "profiles.base64");
+            if (!marker.isFile() || marker.length() == 0) return;
+            RootShell.init(ctx);
+            if (!RootShell.hasRoot()) return;
+            RootShell.Result r = RootShell.run(adoptScript(DATADIR, src.getAbsolutePath()), 30_000);
+            Log.i(TAG, "adopt non-root data: ok=" + r.ok());
+        } catch (RuntimeException e) {
+            Log.w(TAG, "adopt non-root data: " + e.getMessage());
+        }
+    }
+
+    /** The root shell script {@link #adoptNonRootData} runs (package-private so a host test can exercise it). */
+    static String adoptScript(String datadir, String src) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("D=").append(RootShell.sq(datadir)).append('\n');
+        sb.append("S=").append(RootShell.sq(src)).append('\n');
+        sb.append("[ -s \"$D/profiles.base64\" ] && exit 0\n");
+        sb.append("mkdir -p \"$D\" 2>/dev/null; chmod 700 \"$D\" 2>/dev/null; chown 0:0 \"$D\" 2>/dev/null\n");
+        for (String f : USER_DATA_FILES) {
+            sb.append("[ -f \"$S/").append(f).append("\" ] && [ ! -e \"$D/").append(f)
+                    .append("\" ] && cp -f \"$S/").append(f).append("\" \"$D/").append(f)
+                    .append("\" && chmod 600 \"$D/").append(f).append("\" && chown 0:0 \"$D/")
+                    .append(f).append("\" 2>/dev/null\n");
+        }
+        sb.append("if [ -d \"$S/location_assets\" ] && [ ! -d \"$D/location_assets\" ]; then ")
+                .append("cp -rf \"$S/location_assets\" \"$D/location_assets\" && chown -R 0:0 \"$D/location_assets\" 2>/dev/null; fi\n");
+        sb.append("command -v restorecon >/dev/null 2>&1 && restorecon -R \"$D\" 2>/dev/null\n");
+        return sb.toString();
     }
 
     /** Boot receiver entry point: bring the service up when it is not running. */

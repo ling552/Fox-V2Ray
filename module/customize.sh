@@ -135,12 +135,48 @@ for f in profiles.base64 settings.base64 active_config.txt config.json ip_hunt.l
 done
 
 # ---------------------------------------------------------------------------
+# 5b. Carry the app's current data into the root data directory when the app
+#     was used without root (VpnService mode). In that mode profiles, settings
+#     and lists live in the app's own files/data; root mode reads $DATADIR, so
+#     after a flash the app would open to an empty list and look wiped. Copy
+#     only user files that are not already in $DATADIR (never overwrite what
+#     root mode has). The app does the same on its first root start when the
+#     installer's domain cannot read the app's private directory.
+# ---------------------------------------------------------------------------
+PKG=com.seleneling.proxy
+APPDATA=""
+for d in "/data/user/0/$PKG" "/data/data/$PKG"; do
+    if [ -d "$d/files/data" ]; then APPDATA="$d/files/data"; break; fi
+done
+if [ -d "$APPDATA" ]; then
+    ui_print "- Reading the app's existing data..."
+    kept=0
+    for f in profiles.base64 settings.base64 active_config.txt ip_hunt.list hosts \
+             bypassIface.txt excludelist.txt webui_remote.json; do
+        if [ -f "$APPDATA/$f" ] && [ ! -e "$DATADIR/$f" ]; then
+            if cp -f "$APPDATA/$f" "$DATADIR/$f" 2>/dev/null; then
+                set_perm "$DATADIR/$f" 0 0 0600
+                kept=1
+            fi
+        fi
+    done
+    if [ -d "$APPDATA/location_assets" ] && [ ! -d "$DATADIR/location_assets" ]; then
+        if cp -rf "$APPDATA/location_assets" "$DATADIR/location_assets" 2>/dev/null; then
+            set_perm_recursive "$DATADIR/location_assets" 0 0 0755 0644
+            kept=1
+        fi
+    fi
+    if [ "$kept" = "1" ]; then
+        ui_print "  Kept the current app data (subscriptions and settings)."
+    fi
+fi
+
+# ---------------------------------------------------------------------------
 # 6. Install the app too, when this zip is the APK itself (magic_v2ray.apk
 #    renamed to .zip). Without this a flash updated the module and left the app
 #    on its old build: `pm install` was never checked, and a refused install
 #    looked exactly like a successful flash. The app's data is kept (-r).
 # ---------------------------------------------------------------------------
-PKG=com.seleneling.proxy
 if unzip -l "$ZIPFILE" 2>/dev/null | grep -q "AndroidManifest.xml"; then
     # Keep a copy of the APK inside the module: action.sh installs the app from
     # it when the app is not installed yet (e.g. after uninstalling the app).

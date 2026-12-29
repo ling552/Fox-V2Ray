@@ -1842,6 +1842,27 @@ textarea::placeholder { color: var(--md-outline); }
     z-index: 10;
 }
 
+/* Bottom action bar of a full-screen edit modal: a save button that is always
+   in reach, even on a tall form. The modal window is a flex column, so
+   margin-top:auto pins the bar to the bottom of the viewport on short forms
+   and position:sticky keeps it visible while the fields scroll. */
+.modal-save-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 9;
+    display: flex;
+    gap: 10px;
+    margin-top: auto;
+    padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+    background: var(--md-surface);
+    border-top: 1px solid var(--md-outline-variant);
+}
+.modal-save-bar .btn {
+    flex: 1;
+    margin: 0;
+    min-height: 46px;
+}
+
 .modal-header h2 {
     font-family: var(--md-font-display);
     font-size: 20px;
@@ -4347,6 +4368,12 @@ textarea { border-radius: 20px !important; }
     -webkit-backdrop-filter: blur(var(--mv-glass-blur)) saturate(170%);
     backdrop-filter: blur(var(--mv-glass-blur)) saturate(170%);
     border-bottom: 1px solid var(--mv-glass-border);
+}
+.modal-save-bar {
+    background: var(--mv-glass-bg-strong);
+    -webkit-backdrop-filter: blur(var(--mv-glass-blur)) saturate(170%);
+    backdrop-filter: blur(var(--mv-glass-blur)) saturate(170%);
+    border-top: 1px solid var(--mv-glass-border);
 }
 .modal-header h2 { font-size: 21px; font-weight: 700; letter-spacing: -.4px; }
 .modal-icon-btn {

@@ -1,3 +1,52 @@
+# Fox V2Ray v7.1.1 Release Notes
+
+A test build on top of v7.1.0. Only the third number moves, and `update.json` still
+points at v7.1.0 — a pre-release is not offered through the update channel.
+
+## "Found a new version" showed the release metadata JSON instead of the notes
+
+The `changelog` URL of `update.json` is a GitHub release page (HTML). `UpdateChecker`
+asked for it with `Accept: application/json`, so GitHub answered with a small
+release-metadata object (`tag_name`, `update_url`, `update_authenticity_token`, …) and
+the popup rendered that JSON as if it were the release notes.
+
+Now:
+
+- Release notes come from the repository's `CHANGELOG.md`: the section whose top-level
+  heading names this version (`# Fox V2Ray vX.Y.Z Release Notes`). It is fetched as
+  text (through the same mirrors and the running proxy), and `update.json` may still
+  override it with `notes` or `notesUrl`.
+- Text that is not notes — the release-metadata JSON or an HTML page — is rejected both
+  when fetched and when a cached result from an older build is read back; the popup
+  then says there are no notes instead of printing JSON. A cached check that announced
+  an update without notes is refreshed in the background (at most once per 6 hours).
+- The WebUI renders the notes as Markdown and refreshes an open popup when the notes
+  arrive.
+
+## Neko layout: modal headers had no save or back button, now a bottom save bar
+
+The Neko layout hid its classic top bar with `html[data-layout="neko"] header`, which
+matched every `<header class="modal-header">` too — so in NekoBox layout no modal had a
+title, a back arrow or the ✓ save button. The rule is now scoped to the page header
+(`.container > header`) and every modal header is visible again.
+
+The edit-subscription and config-detail modals also got a bottom save bar (sticky at
+the bottom of the screen, padded for the gesture bar) so "保存" is always in reach on a
+tall form. Six UI languages.
+
+## Flashing the module keeps the app's current data
+
+An app that had been used in non-root (VpnService) mode keeps profiles, settings and
+lists in its private `files/data`; root mode reads `/data/adb/magic_v2ray`. After a
+flash the app opened to an empty list and looked wiped.
+
+- `customize.sh` reads the installed app's `files/data` during a flash and copies every
+  user file that is missing from `$DATADIR` (never overwriting root data that is already
+  there), plus `location_assets`.
+- The app does the same on its first root start (`ModuleInstaller.adoptNonRootData`) in
+  case the installer's domain cannot read the app's private directory: missing files are
+  copied as root, owner 0:0, mode 0600, and the SELinux context is restored.
+
 # Fox V2Ray v7.1.0 Release Notes
 
 A formal release on top of v7.0.3; `update.json` now points at v7.1.0.
