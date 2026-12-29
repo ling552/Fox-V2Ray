@@ -447,6 +447,24 @@ function saveActiveConfig(callback) {
     }
 }
 
+// Which module build CONFIG_JSON was generated for. Xray-core 26.x (module 7.0.3+)
+// dropped the old outbound settings shape (settings.vnext / settings.servers), so a
+// config written by an older build makes the new core exit at once ("failed to load
+// config ... has been removed and migrated to flat settings"). The stamp is written
+// with every config write and compared with module.prop at startup; a mismatch
+// regenerates the config from the active node before the engine is touched.
+function _coreStamp() {
+    return (_coreCaps && _coreCaps.version) || '';
+}
+function _writeConfigStamp(cb) {
+    const st = _coreStamp();
+    if (!st) { if (cb) cb(); return; }
+    execShell(`printf '%s' ${shQuote(st)} > ${shQuote(CONFIG_STAMP_FILE)}`, () => { if (cb) cb(); });
+}
+function _readConfigStamp() {
+    return execShellAsync(`cat ${shQuote(CONFIG_STAMP_FILE)} 2>/dev/null`);
+}
+
 // Builds the Xray config for a node and refuses to hand back anything that
 // would not start. convert_uri_to_xray_json() signals failure by returning a
 // JSON document with an `error` key; writing that to config.json used to
@@ -879,6 +897,7 @@ function applyActiveConfig(options = {}) {
             if (onDone) onDone(false);
             return;
         }
+        _writeConfigStamp();
         if (sessionOn) {
             hideLoading();
             showToast(t('ext_select_deferred'), 'info');
@@ -926,6 +945,52 @@ function applyActiveConfig(options = {}) {
         }
         execShell(`if [ "$(${pc} status 2>/dev/null)" = running ]; then ${pc} reload && echo reloaded; fi`, afterReload);
     }));
+}
+
+// Regenerates the on-disk config when it was written for another core build.
+// A module flash updates xray (and the daemon) while the app keeps the last
+// config.v3.json it wrote; Xray-core 26.x refuses the old outbound settings shape
+// (settings.vnext / settings.servers), so at boot the service starts the new core
+// on the old file, xray exits at once and the app reports "Xray core crashed"
+// every time it is opened. Runs once at startup, before the first status read:
+// rewrite the config from the active node and bring a crashed engine back up.
+function syncConfigAfterCoreUpdate(done) {
+    const finish = (changed) => { if (typeof done === 'function') done(!!changed); };
+    if (MV_NONROOT || advSettings.proMode || !customConfigText) return finish(false);
+    const want = _coreStamp();
+    if (!want) return finish(false);
+    _readConfigStamp().then((cur) => {
+        if ((cur || '').trim() === want) return finish(false);
+        let rawUri = DIRECT_NODE_URI;
+        if (activeConfig) {
+            const [category, id] = activeConfig.split(':');
+            const node = profiles[category]?.nodes?.find(n => n.id === id);
+            if (!node) return finish(false);
+            rawUri = node.rawUri;
+        }
+        const res = resolveXrayConfigChecked(rawUri);
+        if (!res.ok) return finish(false);
+        finalizeConfigDns(finalizeSockopt(res.config)).then((finalConfig) => {
+            const text = (_coreCaps && _coreCaps.legacyMark) ? finalConfig : _dropMark255Text(finalConfig);
+            if (text.trim() === (customConfigText || '').trim()) {
+                _writeConfigStamp();
+                return finish(false);
+            }
+            writeFileB64(CONFIG_JSON, text, (out, err, errno) => {
+                if (errno) return finish(false);
+                customConfigText = text;
+                _writeConfigStamp(() => {
+                    const pc = `${MODDIR}/bin/xhuskydg_helper proxy_control`;
+                    // running: swap in the regenerated config; crashed: the old file is what
+                    // killed xray, so start it again now that the file is right; stopped: leave it.
+                    execShell(`st=$(${pc} status 2>/dev/null); if [ "$st" = running ]; then ${pc} reload >/dev/null 2>&1; elif [ "$st" = crashed ]; then ${pc} start >/dev/null 2>&1; fi; true`, () => {
+                        showToast(t('toast_config_migrated'), 'success');
+                        finish(true);
+                    });
+                });
+            });
+        }).catch(() => finish(false));
+    }).catch(() => finish(false));
 }
  
 // ===== Professional mode (hand written config.json) =====
@@ -1237,7 +1302,7 @@ document.addEventListener('DOMContentLoaded', () => {
     ensureCoreCaps().then(() => loadState(() => {
         applyI18n();
         applyRunModeUi();
-        updateStatusDisplay();
+        syncConfigAfterCoreUpdate(() => updateStatusDisplay());
         _migrateNodeIds();
         renderProfiles();
         syncAutocheckList();
@@ -1424,6 +1489,47 @@ function _setStatusBadge(text, nodeName, isExternal = false) {
 }
 
 let _statusBusy = false, _statusBusyTimer = 0;
+let _crashRestartTried = false;
+
+// Last error line out of xray's own output (stdout/stderr ring): the config loader
+// prints a chain "failed to load config files: [...] > infra/conf: … > common/errors: <why>",
+// the last segment is the useful part.
+function _xrayCrashReason(text) {
+    const lines = String(text || '').split('\n').map(l => l.trim()).filter(Boolean);
+    if (!lines.length) return '';
+    let pick = '';
+    for (let i = lines.length - 1; i >= 0; i--) {
+        if (/failed to start|failed to load|failed to build|panic|fatal|error/i.test(lines[i])) { pick = lines[i]; break; }
+    }
+    if (!pick) pick = lines[lines.length - 1];
+    pick = pick.replace(/^\d{4}\/\d{2}\/\d{2}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?\s*/, '').replace(/^\[[^\]]*\]\s*/, '');
+    const segs = pick.split(' > ');
+    pick = segs[segs.length - 1].replace(/^[A-Za-z0-9_\/.-]+:\s*/, '');
+    return pick.length > 160 ? pick.slice(0, 157) + '…' : pick;
+}
+
+let _crashReportBusy = false;
+function _reportCoreCrash() {
+    if (_crashReportBusy) return;
+    _crashReportBusy = true;
+    const cmd = MV_NONROOT
+        ? `tail -n 30 ${shQuote(LOG_FILE)} 2>/dev/null`
+        : `${MODDIR}/bin/xhuskydg_helper proxy_control log_read 30 2>/dev/null`;
+    execShell(cmd, (out) => {
+        _crashReportBusy = false;
+        const reason = _xrayCrashReason(out);
+        // One toast per distinct crash (same reason and same log timestamp): reopening
+        // the app does not repeat it, a new crash does.
+        const stamps = String(out || '').match(/\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?/g);
+        const key = reason + '|' + (stamps ? stamps[stamps.length - 1] : '');
+        let seen = '';
+        try { seen = localStorage.getItem('mv_crash_seen') || ''; } catch (e) { /* no storage */ }
+        if (seen === key) return;
+        try { localStorage.setItem('mv_crash_seen', key); } catch (e) { /* no storage */ }
+        showToast(reason ? `${t('toast_xray_core_crash')} ${reason}` : t('toast_xray_core_crash'), 'error');
+    });
+}
+
 function updateStatusDisplay(done) {
     // A status read still out means another one has nothing new to say. Without this the
     // badge refresh fired from every tab switch and foreground stacked shells on each
@@ -1456,12 +1562,25 @@ function updateStatusDisplay(done) {
             }
         } catch (e) { /* not running inside the APK */ }
         if (errno == 2) {
-            // Say why, not just that it died: the daemon's log carries xray's own
-            // last line ("failed to load config … allowInsecure" and the like).
-            execShell(`tail -n 4 /data/adb/magic_v2ray/service.log 2>/dev/null | tr '\\n' ' '`, (out) => {
-                const why = (out || '').trim();
-                showToast(why ? `${t('toast_xray_core_crash')} ${why.slice(-180)}` : t('toast_xray_core_crash'), "error");
-            });
+            // The engine died on its own. Bring it back once per app start; if it stays
+            // down, say why using xray's own last error line (the service log only has
+            // the daemon's lines: "backup rule", "sublist: download failed" … which
+            // read like a cause but are not one).
+            if (!_crashRestartTried) {
+                _crashRestartTried = true;
+                execShell(`${MODDIR}/bin/xhuskydg_helper proxy_control start`, (out, err, code) => {
+                    if (code === 0) {
+                        showToast(t('toast_engine_restarted'), 'success');
+                        _markStatusPending('running');
+                    } else {
+                        _reportCoreCrash();
+                    }
+                });
+            } else {
+                _reportCoreCrash();
+            }
+        } else {
+            try { localStorage.removeItem('mv_crash_seen'); } catch (e) { /* no storage */ }
         }
         if (typeof done === 'function') done(s, errno);
     });

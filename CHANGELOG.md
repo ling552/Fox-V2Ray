@@ -1,3 +1,40 @@
+# Fox V2Ray v7.1.0 Release Notes
+
+A formal release on top of v7.0.3; `update.json` now points at v7.1.0.
+
+## "Xray core crashed" when opening the app after a module update
+
+Xray-core 26.12.22 (module 7.0.3) dropped the old outbound settings shape
+(`settings.vnext` / `settings.servers`). A config written by an older build is refused at
+once:
+
+    failed to build outbound handler for protocol vless > common/errors:
+    The feature VLESS outbound "settings.vnext" has been removed and migrated to flat "settings"
+
+The app only regenerated `config.v3.json` when a node was picked or a setting saved, so
+after flashing the module the service resumed the old config at boot, xray exited
+immediately and the app reported "Xray 内核已崩溃" every time it was opened — with the
+last four lines of `service.log` appended ("backup rule …", "sublist: download failed …"),
+which say nothing about the crash.
+
+Now:
+
+- Every config write stamps `config.stamp` with the module version it was generated for.
+  At startup the app compares it with `module.prop` and, when they differ (the first start
+  after a module flash), regenerates `config.v3.json` from the active node **before the
+  first status read**. A running engine is reloaded, one that crashed on the old config is
+  started again, and a toast says "配置已按新版内核重新生成。". The professional-mode
+  config is never touched.
+- A crashed engine is restarted once per app start. If it stays down, the toast now shows
+  xray's own error line (`proxy_control log_read`), and the same crash is reported only
+  once instead of on every entry.
+- SOCKS, HTTP and Shadowsocks outbounds now emit flat settings as well — they still used
+  `settings.servers`, so a node of those kinds could not start with the new core at all.
+  The professional-mode template and the non-root hotspot bridge use flat settings too,
+  and Hysteria2 `user:pass` links keep the password.
+- `ABOUT_WEBSITE_URL` in `vars.js` was undefined (the About tab's links were never
+  filled); the unused entry is gone.
+
 # Fox V2Ray v7.0.3 Release Notes
 
 A test build on top of v7.0.2. Only the third number moves, and `update.json` still

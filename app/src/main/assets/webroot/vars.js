@@ -15,6 +15,11 @@ const CONFIG_JSON_V3 = `${DATADIR}/config.v3.json`;
 const CONFIG_JSON_V2 = `${DATADIR}/config.v2.json`;
 let CONFIG_JSON = CONFIG_JSON_V3;
 let LEGACY_CONFIG_JSON = CONFIG_JSON_V2;   // the other name: carried over once when it is the only one
+// Which core build (module version) CONFIG_JSON was generated for. Xray-core 26.x
+// dropped the old outbound settings shape (settings.vnext / settings.servers), so a
+// config written by an older build is refused by a newer core; the app compares this
+// stamp with module.prop at startup and regenerates the config when they differ.
+const CONFIG_STAMP_FILE = `${DATADIR}/config.stamp`;
 const IP_HUNT_FILE = `${DATADIR}/ip_hunt.list`;
 // User-managed geo databases (geoip.dat, geosite.dat, extra *.dat for "ext:"). The engine reads this directory
 // through XRAY_LOCATION_ASSET; anything xray is run for by hand (node probes) must point at it too.
@@ -513,15 +518,11 @@ const customConfigTemplate = () => `{
       "tag": "proxy",
       "protocol": "vless",
       "settings": {
-        "vnext": [
-          {
-            "address": "example.com",
-            "port": 443,
-            "users": [
-              { "id": "00000000-0000-0000-0000-000000000000", "encryption": "none", "flow": "" }
-            ]
-          }
-        ]
+        "address": "example.com",
+        "port": 443,
+        "id": "00000000-0000-0000-0000-000000000000",
+        "encryption": "none",
+        "flow": ""
       },
       "streamSettings": {
         "network": "tcp",
@@ -649,7 +650,6 @@ const ABOUT_LINKS = {
     repo: ABOUT_REPO_URL,
     releases: `${ABOUT_REPO_URL}/releases`,
     issues: `${ABOUT_REPO_URL}/issues`,
-    website: ABOUT_WEBSITE_URL,
     paypal: DONATE_PAYPAL_URL,
     xray: "https://github.com/XTLS/Xray-core",
     openxtun: "https://github.com/vincentng295/openxtun",

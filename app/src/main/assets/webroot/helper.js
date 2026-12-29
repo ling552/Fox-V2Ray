@@ -1,5 +1,5 @@
-// Normalize vless/vmess/trojan outbound settings: Xray-core 26.x uses flat
-// settings; older saved configs still carry settings.vnext[0] / settings.servers[0].
+// Normalize outbound settings (vless/vmess/trojan/shadowsocks/socks/http): Xray-core 26.x
+// uses flat settings; older saved configs still carry settings.vnext[0] / settings.servers[0].
 function _flatOutboundSettings(outbound) {
     const s = (outbound && outbound.settings) || {};
     if (Array.isArray(s.vnext) && s.vnext[0]) {
@@ -7,7 +7,10 @@ function _flatOutboundSettings(outbound) {
         return Object.assign({ address: v.address, port: v.port }, u);
     }
     if (Array.isArray(s.servers) && s.servers[0]) {
-        return Object.assign({}, s.servers[0]);
+        const v = s.servers[0], u = (v.users && v.users[0]) || {};
+        const flat = Object.assign({}, v, u);
+        delete flat.users;
+        return flat;
     }
     return s;
 }
@@ -1867,12 +1870,10 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 tag: "proxy",
                 protocol: "shadowsocks",
                 settings: {
-                    servers: [{
-                        address: ssHost,
-                        port: ssPort,
-                        method: method,
-                        password: password || ""
-                    }]
+                    address: ssHost,
+                    port: ssPort,
+                    method: method,
+                    password: password || ""
                 },
                 streamSettings: {
                     network: "tcp",
@@ -2097,7 +2098,8 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
 
             const hySettings = {
                 version: 2,
-                auth: decodeURIComponent(u.username)
+                // "userpass" servers authenticate with the whole "user:pass"
+                auth: decodeURIComponent(u.username) + (u.password ? ':' + decodeURIComponent(u.password) : '')
             };
             // udpIdleTimeout (2-600s) is only emitted when the link carries it;
             // otherwise Xray's own default (60) applies.
@@ -2302,14 +2304,10 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 tag: "proxy",
                 protocol: "socks",
                 settings: {
-                    servers: [{
-                        address: unwrapIPv6(u.hostname),
-                        port: +u.port || 443,
-                        users: u.username ? [{
-                            user: decodeURIComponent(u.username),
-                            pass: decodeURIComponent(u.password || "")
-                        }] : undefined
-                    }]
+                    address: unwrapIPv6(u.hostname),
+                    port: +u.port || 443,
+                    user: u.username ? decodeURIComponent(u.username) : undefined,
+                    pass: u.username ? decodeURIComponent(u.password || "") : undefined
                 },
                 streamSettings: {
                     network: "tcp",
@@ -2324,14 +2322,10 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 tag: "proxy",
                 protocol: "http",
                 settings: {
-                    servers: [{
-                        address: unwrapIPv6(u.hostname),
-                        port: +u.port || (u.protocol === 'https:' ? 443 : 80),
-                        users: u.username ? [{
-                            user: decodeURIComponent(u.username),
-                            pass: decodeURIComponent(u.password || "")
-                        }] : undefined
-                    }]
+                    address: unwrapIPv6(u.hostname),
+                    port: +u.port || (u.protocol === 'https:' ? 443 : 80),
+                    user: u.username ? decodeURIComponent(u.username) : undefined,
+                    pass: u.username ? decodeURIComponent(u.password || "") : undefined
                 },
                 streamSettings: {
                     network: "tcp",
@@ -2999,7 +2993,7 @@ function convert_outbound_to_uri(outbound) {
         }
 
         if (proto === 'shadowsocks') {
-            const srv = outbound.settings.servers[0];
+            const srv = _flatOutboundSettings(outbound);
             // userinfo = base64(method:password)  — SIP002 style
             const userInfo = btoa(`${srv.method}:${srv.password}`);
             const nodeTag = 'SS Node';
@@ -3230,23 +3224,21 @@ function convert_outbound_to_uri(outbound) {
         }
 
         if (proto === 'socks') {
-            const srv = outbound.settings.servers[0];
+            const srv = _flatOutboundSettings(outbound);
             const nodeTag = 'SOCKS Node';
             const socksHost = bracketIPv6(srv.address);
-            if (srv.users?.length) {
-                const u = srv.users[0];
-                return `socks://${pct(u.user)}:${pct(u.pass)}@${socksHost}:${srv.port}#${pct(nodeTag)}`;
+            if (srv.user) {
+                return `socks://${pct(srv.user)}:${pct(srv.pass || '')}@${socksHost}:${srv.port}#${pct(nodeTag)}`;
             }
             return `socks://${socksHost}:${srv.port}#${pct(nodeTag)}`;
         }
         if (proto === 'http') {
-            const srv  = outbound.settings.servers[0];
+            const srv  = _flatOutboundSettings(outbound);
             const scheme = sec === 'tls' ? 'https' : 'http';
             const nodeTag = 'HTTP Node';
             const httpHost = bracketIPv6(srv.address);
-            if (srv.users?.length) {
-                const u = srv.users[0];
-                return `${scheme}://${pct(u.user)}:${pct(u.pass)}@${httpHost}:${srv.port}#${pct(nodeTag)}`;
+            if (srv.user) {
+                return `${scheme}://${pct(srv.user)}:${pct(srv.pass || '')}@${httpHost}:${srv.port}#${pct(nodeTag)}`;
             }
             return `${scheme}://${httpHost}:${srv.port}#${pct(nodeTag)}`;
         }

@@ -806,6 +806,8 @@ const i18n = {
         toast_log_cleared: "Log view cleared.",
         toast_xray_core_crash: "Xray core crashed. Please check the log for details and report to the developer.",
 
+        toast_config_migrated: "Config regenerated for the updated core.",
+        toast_engine_restarted: "The engine had stopped unexpectedly; it has been restarted.",
         // Latency monitor tab
         tab_latency: "Network latency",
         tab_menu: "Navigation menu",
@@ -1903,6 +1905,8 @@ const i18n = {
         toast_log_cleared: "已清空日志视图。",
         toast_xray_core_crash: "Xray 内核已崩溃，请查看日志了解详情并反馈给开发者。",
 
+        toast_config_migrated: "配置已按新版内核重新生成。",
+        toast_engine_restarted: "内核意外停止，已重新启动。",
         // Latency monitor tab
         tab_latency: "网络延迟",
         tab_menu: "导航菜单",
@@ -3000,6 +3004,8 @@ const i18n = {
         toast_log_cleared: "已清空日誌畫面。",
         toast_xray_core_crash: "Xray 核心已當機，請查看日誌以了解詳情並回報給開發者。",
 
+        toast_config_migrated: "設定已依新版核心重新產生。",
+        toast_engine_restarted: "核心意外停止，已重新啟動。",
         // Latency monitor tab
         tab_latency: "網路延遲",
         tab_menu: "導覽選單",
@@ -4097,6 +4103,8 @@ const i18n = {
         toast_log_cleared: "Đã xóa log khỏi màn hình.",
         toast_xray_core_crash: "Lõi Xray đã bị lỗi. Vui lòng kiểm tra nhật ký để biết chi tiết và báo cáo cho nhà phát triển.",
 
+        toast_config_migrated: "Đã tạo lại cấu hình cho lõi mới.",
+        toast_engine_restarted: "Lõi đã dừng bất thường và đã được khởi động lại.",
         // Latency monitor tab
         tab_latency: "Độ trễ mạng",
         tab_menu: "Menu điều hướng",
@@ -5159,6 +5167,8 @@ const i18n = {
         toast_node_config_gen_fail: "Не удалось сгенерировать конфигурацию для этого узла.",
         toast_log_cleared: "Вид журнала очищен.",
         toast_xray_core_crash: "Ядро Xray аварийно завершилось. Проверьте журнал и сообщите разработчику.",
+        toast_config_migrated: "Конфигурация пересоздана для нового ядра.",
+        toast_engine_restarted: "Ядро неожиданно остановилось и было перезапущено.",
         tab_latency: "Сетевая задержка",
         tab_menu: "Меню навигации",
         latency_net_iface: "Интерфейс",
