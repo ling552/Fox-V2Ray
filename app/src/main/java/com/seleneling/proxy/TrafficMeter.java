@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
  */
 final class TrafficMeter {
 
-    static final String ROOT_IFACE = "dummy1";           // tun root engine's interface (xraytun0 before 7.2)
+    static final String ROOT_IFACE = "dummy1";           // tun root engine's interface (xraytun0 before 7.1.2)
     static final Pattern IFACE_RE = Pattern.compile("^[A-Za-z0-9_.:-]{1,15}$");
 
     private static final long PERIOD_MS = 1000;

@@ -1,7 +1,7 @@
-# Fox V2Ray v7.2.0 Release Notes
+# Fox V2Ray v7.1.2 Release Notes
 
-A build on top of v7.1.1. `update.json` still points at v7.1.0 until this build is published as a formal
-release (GitHub Actions, *formal*).
+A test build on top of v7.1.1. Only the third number moves, and `update.json` still points at v7.1.0 — a
+pre-release is not offered through the update channel.
 
 ## Hotspot clients: "no network" or "huge latency" as soon as the engine ran
 

@@ -1097,7 +1097,7 @@ function validateCustomConfig(text) {
         return { ok: false, error: t('pro_err_no_tun'), warnings };
     }
     // With XRAY_TUN_FD set, Android xray uses the fd the service hands it and ignores this name, so a
-    // professional config written before 7.2 (xraytun0) still runs; the template names the current one.
+    // professional config written before 7.1.2 (xraytun0) still runs; the template names the current one.
     if ((tunIn.settings?.name || '') !== TUN_NAME_UI && (tunIn.settings?.name || '') !== 'xraytun0') {
         return { ok: false, error: t('pro_err_tun_name'), warnings };
     }
@@ -5626,7 +5626,7 @@ function updateExposeSocksVisibility() {
 // ----- Local addresses of this device (hotspot / Wi-Fi / USB tethering ...) -----
 
 // Interfaces whose addresses never help a LAN client: loopback and Xray's own tun.
-const LOCAL_ADDR_SKIP_IFACE_RE = /^(lo|dummy1|xraytun\d*|tun\d*)$/i;   // loopback and the tun root engine's interface (dummy1; xraytun0 before 7.2)
+const LOCAL_ADDR_SKIP_IFACE_RE = /^(lo|dummy1|xraytun\d*|tun\d*)$/i;   // loopback and the tun root engine's interface (dummy1; xraytun0 before 7.1.2)
 let _localAddrCache = [];
 
 // Parses `ip -o addr show`:  "12: ap0    inet 192.168.43.1/24 brd ... scope global ap0\"

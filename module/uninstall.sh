@@ -20,7 +20,7 @@ MODDIR=${0%/*}
 DATADIR="/data/adb/magic_v2ray"
 STUB_DIR="/mnt/runtime/magicv2ray"          # runtime state: a plain directory, no mount
 LEGACY_STUB_DIR="/dev/sysctl_stubs"        # older builds kept it on a private tmpfs there
-TUN_NAME="dummy1"                       # the tun root engine's interface (7.2+)
+TUN_NAME="dummy1"                       # the tun root engine's interface (7.1.2+)
 LEGACY_TUN_NAME="xraytun0"              # what builds up to 7.1 called it
 TUN_ADDR="127.17.1.3"
 TUN_PORT="808"
@@ -135,7 +135,7 @@ for net in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16; do
 done
 done
 
-# The IPv6-off switch of 7.2+ (filter OUTPUT -> XRAY_V6_BLOCK).
+# The IPv6-off switch of 7.1.2+ (filter OUTPUT -> XRAY_V6_BLOCK).
 for fam in "$iptables" "$ip6tables"; do
     [ "$fam" = "$ip6tables" ] && drop_rule "$fam" -D OUTPUT -j XRAY_V6_BLOCK
     $fam -t filter -F XRAY_V6_BLOCK 2>/dev/null

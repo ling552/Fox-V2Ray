@@ -429,6 +429,13 @@ stub/build-stub.sh             # installer stub zip (run AFTER build.sh)
 ### CI (`.github/workflows/ci.yml`)
 Jobs: shell (dash/shellcheck), native compile + iptables tests, web UI (syntax, i18n, injection guards), python tests, packaging checks (manifest, `updateJson` must be https), then build/upload APKs per ABI and publish release (alpha builds stamp a prerelease version).
 
+### Releases
+Version numbers are `major.release.test` - `v7.1.2` is the second test build of formal release 7.1. **A pre-release
+only moves the third number.** The second number moves with a formal release, and a formal release is published
+only when the maintainer says so: `release.yml` builds every pushed `v*` tag as a *pre-release*, and only
+`workflow_dispatch` with *formal* on publishes a tag as the formal release (that is also when `update.json` is
+pointed at it - a pre-release is never offered through the update channel).
+
 ---
 
 ## 12. How to… (cheat sheet)
