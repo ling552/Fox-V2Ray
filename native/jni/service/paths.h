@@ -19,7 +19,7 @@
 /* xray is started as this uid (after the tun is opened, keeping every Linux capability as ambient caps, see
  * privdrop.h). 9999 = AID_NOBODY, below the app range (>= 10000), and inside the system-uid range 0-9999 that
  * Android's Doze / Battery Saver / App Standby firewall chains exempt. It is the ONLY thing that makes xray bypass
- * xraytun0 (there is no fwmark any more): it is RETURNed first in XRAY_MARK.
+ * dummy1 (there is no fwmark any more): it is RETURNed first in XRAY_MARK.
  * A VPN's `uidrange` rule covers 9999 (it spans the whole user), so xray's egress is ALWAYS pinned with
  * `ip rule pref 1000 uidrange 9999-9999 lookup <physical iface table>` (iface.c); that pref is lower than any VPN
  * rule, so xray's sockets can never be looped into another VPN. gid 0 keeps access to the group-0 files of DATADIR. */

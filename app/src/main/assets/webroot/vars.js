@@ -70,7 +70,7 @@ const HOSTS_HEADER_TEXT = `# Copyright (c) 1993-2009 Microsoft Corp.
 // same pattern as IP_HUNT_FILE: existence of the file means the feature is
 // enabled, and its content (re-read live by service.sh) is the list.
 // iptables interface wildcard matching tun0, tun1, ... (VpnService tunnels).
-// Does not match our own xraytun0, since '+' only wildcards the suffix.
+// Does not match our own dummy1, since '+' only wildcards the suffix.
 const VPN_IFACE_PATTERN = "tun+";
 const BYPASS_IFACE_FILE = `${DATADIR}/bypassIface.txt`;
 // Exclude Apps tab: one Android package name per line. Apps listed here skip
@@ -123,7 +123,7 @@ const EXPOSE_SOCKS_PORT_MAX = 65535;
 const STUB_DIR = MV_NONROOT ? ksu.stubdir() : "/mnt/runtime/magicv2ray";
 // Must match TUN_NAME in service.sh; only used to hide it from the
 // upstream-interface list.
-const TUN_NAME_UI = "xraytun0";
+const TUN_NAME_UI = "dummy1";   // the tun root engine's interface; builds up to 7.1 called it dummy1
 const TIME_RES_FILE = `${STUB_DIR}/run/time_res`;
 const ADDR_INFO_FILE = `${STUB_DIR}/run/addr_info`;
 const LOG_DIR = `${STUB_DIR}/logs`;
@@ -487,7 +487,7 @@ const TRAFFIC_SETTINGS_DEFAULTS = Object.freeze(
 // Starting point offered by the "Load template" button in professional mode.
 // Mirrors the skeleton convert_uri_to_xray_json() produces, so a user can
 // edit rather than invent: the tun-in
-// inbound bound to xraytun0, and the socks-test-in inbound the latency/IP
+// inbound bound to dummy1, and the socks-test-in inbound the latency/IP
 // test buttons dial into.
 const customConfigTemplate = () => `{
   "log": {
@@ -509,7 +509,7 @@ const customConfigTemplate = () => `{
     {
       "tag": "tun-in",
       "protocol": "tun",
-      "settings": { "name": "xraytun0", "mtu": 1350 },
+      "settings": { "name": "dummy1", "mtu": 1350 },
       "sniffing": { "enabled": true, "destOverride": ["http", "tls", "quic"], "routeOnly": false }
     }
   ],

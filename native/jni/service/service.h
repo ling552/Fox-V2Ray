@@ -110,7 +110,7 @@ void latency_monitor_start(void);
 void latency_monitor_stop(void);
 
 /* traffic.c - Traffic Monitor tab: per-client counters at the hotspot interface (mangle PREROUTING / POSTROUTING),
- * independent of xraytun0 */
+ * independent of dummy1 */
 int  traffic_poll(bool counting);   /* writes TRAFFIC_FILE; counting=false only reads (nothing is touched). 0 / -errno */
 int  traffic_tun(void);             /* writes TUN_FILE: tx, rx, the device totals and a monotonic stamp, one line */
 int  traffic_set(bool on);          /* per-device counting on / off (persistent); off removes the rules */

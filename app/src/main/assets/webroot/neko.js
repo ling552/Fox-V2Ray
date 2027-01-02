@@ -74,6 +74,34 @@
         return b;
     }
 
+    // A modal's header buttons carry text glyphs (← ✓ ✕) that the classic layout
+    // draws inside its glass circles. NekoBox draws the app bar with Material
+    // icons, so here the same buttons get the matching inline SVG; switching
+    // back to classic restores the glyph. The original markup is kept on the
+    // element the first time it is seen, before anything else rewrites it.
+    var GLYPHS = { '\u2190': 'arrow_back', '\u2713': 'check', '\u2715': 'close', '\u2716': 'close', '\u00d7': 'close' };
+    function paintModalIcons() {
+        if (!window.NKIcons) return;
+        var btns = document.querySelectorAll('.modal-icon-btn');
+        var neko = isNeko();
+        for (var i = 0; i < btns.length; i++) {
+            var b = btns[i];
+            if (b._nkGlyph === undefined) b._nkGlyph = b.innerHTML;
+            // A button that already carries an icon has no text to map any more: it is
+            // recognised by the mark put on it when the icon was set.
+            var name = b._nkIcon || GLYPHS[String(b.textContent || '').trim()];
+            if (neko) {
+                if (name && window.NKIcons.has(name) && b._nkIcon !== name) {
+                    b.replaceChildren(window.NKIcons.svg(name));
+                    b._nkIcon = name;
+                }
+            } else if (b._nkIcon) {
+                b.innerHTML = b._nkGlyph;
+                b._nkIcon = null;
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ data
     function categories() {
         if (typeof profiles !== 'object' || !profiles) return [];
@@ -794,6 +822,7 @@
 
         // --- first paint -------------------------------------------------
         if (window.NKIcons) window.NKIcons.mount(document);
+        paintModalIcons();
         if (isNeko()) {
             paintChrome();
             paintBar();
@@ -847,6 +876,7 @@
         applyLayout: function (name) {
             var neko = (name === 'neko');
             document.documentElement.setAttribute('data-layout', neko ? 'neko' : 'classic');
+            paintModalIcons();
             if (neko) {
                 paintChrome();
                 paintBar();

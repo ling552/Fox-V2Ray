@@ -67,7 +67,14 @@
 #ifndef PROXY_MARK
 #define PROXY_MARK     0x40000000u
 #endif
-#define TUN_NAME       "xraytun0"
+/* The tun root engine's interface. Deliberately not called "tun": an app looking for a VPN / proxy enumerates the
+ * interfaces and flags every name containing tun / tap / ppp, so the name itself was the one thing an excluded app
+ * could still see. "dummy1" reads as the next of the dummy interfaces Android kernels carry (dummy0 exists on
+ * nearly every device and is never requested; xray.c deletes the name it is about to open, so it had better not be
+ * a real one). The name xray is given in the config does not matter: with XRAY_TUN_FD set, Android xray uses the
+ * fd handed to it. Builds up to 7.1 used LEGACY_TUN_NAME; it is only looked at to remove what they left. */
+#define TUN_NAME       "dummy1"
+#define LEGACY_TUN_NAME "xraytun0"
 #define TUN_ADDR       "127.17.1.3"
 #define TUN_PORT       808
 #define PLAIN_POOL_NET "127.18.0.0/16"

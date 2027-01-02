@@ -2588,14 +2588,14 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 }
             } : {
                 // Real device-wide traffic path (replaces hev-socks5-tunnel).
-                // openxtun opens xraytun0 and hands the fd to xray via
+                // the service opens the tun (TUN_NAME_UI, dummy1) and hands the fd to xray via
                 // XRAY_TUN_FD; addr/mtu/up/default-route on that interface
                 // are managed by service.sh (configure_tun_iface), so no
                 // gateway/autoSystemRoutingTable/autoOutboundsInterface here.
                 "tag": "tun-in",
                 "protocol": "tun",
                 "settings": {
-                    "name": "xraytun0",
+                    "name": TUN_NAME_UI,
                     "mtu": (() => { const m = parseInt(settings.mtu, 10); return (m >= 1280 && m <= 9000) ? m : 1350; })()
                 },
                 "sniffing": {

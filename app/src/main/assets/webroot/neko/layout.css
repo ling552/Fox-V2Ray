@@ -478,6 +478,67 @@ html[data-layout="neko"] .pro-config-section {
     .nk-conn-btn { transition: none; }
 }
 
+/* ---- modal headers ------------------------------------------------------ */
+/* A modal's top bar is the app bar's sibling: the same flat surface, the same
+   56 px, back arrow and title at the left, plain icon buttons in the text
+   colour. The classic header (glass circles, display weight) is the classic
+   layout's; here it only ever looked like a second, competing save button
+   next to the bottom one. neko.js swaps the text glyphs (← ✓ ✕) for the
+   same Material icons the app bar uses. */
+html[data-layout="neko"] .modal-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 56px;
+    box-sizing: border-box;
+    padding: 0 6px;
+    background: var(--md-surface, #fff);
+    border-bottom: 1px solid var(--md-outline-variant, rgba(0, 0, 0, .12));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+html[data-layout="neko"] .modal-header h2 {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0 4px;
+    font-family: inherit;
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: .1px;
+    color: var(--md-on-surface, #111);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+html[data-layout="neko"] .modal-icon-btn {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--md-on-surface, #111);
+    font-size: 22px;
+    line-height: 1;
+    box-shadow: none;
+}
+html[data-layout="neko"] .modal-icon-btn:hover { background: transparent; color: var(--md-on-surface, #111); }
+html[data-layout="neko"] .modal-icon-btn:active { background: var(--md-surface-2, rgba(0, 0, 0, .06)); }
+html[data-layout="neko"] .modal-icon-btn.check-btn { color: var(--md-primary, #006e1c); }
+html[data-layout="neko"] .modal-icon-btn.check-btn:hover { color: var(--md-primary, #006e1c); }
+html[data-layout="neko"] .modal-icon-btn .nk-ico { width: 24px; height: 24px; }
+/* The bottom bar follows the connection bar: flat, one hairline on top. */
+html[data-layout="neko"] .modal-save-bar {
+    background: var(--md-surface-1, #fff);
+    border-top: 1px solid var(--md-outline-variant, rgba(0, 0, 0, .12));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+
 /* Settings pages are reached from the menu in the top left, and they are pages
    to read and edit, not a live connection view: the speed line and the round
    start button are taken away there. The reserved body padding goes with them,

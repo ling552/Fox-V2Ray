@@ -128,7 +128,7 @@ final class NetInfo {
 
     /** Same interface filter as LOCAL_ADDR_SKIP_IFACE_RE in main.js: loopback and Xray's own tun. */
     static boolean skipIface(String iface) {
-        return iface != null && iface.matches("(?i)^(lo|xraytun\\d*|tun\\d*)$");
+        return iface != null && iface.matches("(?i)^(lo|dummy1|xraytun\\d*|tun\\d*)$");
     }
 
     /** The addresses {@code gateway.local} stands for (what injectGatewayLocalHosts() in main.js pins). */

@@ -3,7 +3,7 @@
  * Written natively on Magic V2Ray's atomic xtables + rtnetlink stack for universal
  * compatibility across Android 8..17+ kernels (3.10/3.18/4.x/5.x/6.x), SoCs and ROMs:
  *
- *   - No TUN device (xraytun0), no CONNMARK (immune to OEM/SLA connmark writers),
+ *   - No TUN device (dummy1), no CONNMARK (immune to OEM/SLA connmark writers),
  *     no xt_addrtype (often disabled on Qualcomm kernels), and no ip6tables nat
  *     or DNS DNAT (avoids conntrack vs FakeUDP source-binding collisions).
  *   - Local traffic is filtered in mangle/OUTPUT (XRAY_TP_OUT): Xray's own uid+gid,
@@ -729,12 +729,16 @@ static void add_v6_block_filter(ipt_tx *t, const tp_policy *p, bool dns6_tproxie
     while (ipt_delete(t, "OUTPUT", &jblk) == 0) {}
     NOP(ipt_append(t, "OUTPUT", &jblk));
 
-    /* Also block forwarded IPv6 from hotspot clients when IPv6 is disabled. */
-    ensure_clean_chain(t, TP_FWD_CHAIN);
-    NOP(ipt_append(t, TP_FWD_CHAIN, &SPEC(.target = MVT_REJECT, .reject_with = MVR_6_NO_ROUTE)));
+    /* Also block forwarded IPv6 from hotspot clients when IPv6 is disabled - only while they are proxied. While
+     * they are not, the hotspot keeps the IPv6 Android's tethering gives it; refusing it there made every client
+     * that had an IPv6 address from the hotspot wait for a timeout on each connection. */
     ipt_spec jfwd = SPEC(.target = MVT_JUMP, .jump_chain = TP_FWD_CHAIN);
     while (ipt_delete(t, "FORWARD", &jfwd) == 0) {}
-    NOP(ipt_insert(t, "FORWARD", 1, &jfwd));
+    ensure_clean_chain(t, TP_FWD_CHAIN);
+    if (p->tether) {
+        NOP(ipt_append(t, TP_FWD_CHAIN, &SPEC(.target = MVT_REJECT, .reject_with = MVR_6_NO_ROUTE)));
+        NOP(ipt_insert(t, "FORWARD", 1, &jfwd));
+    }
 }
 
 /* ====================================== live address / hotspot monitor === */

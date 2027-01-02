@@ -71,7 +71,7 @@ static void xray_exited(pid_t pid, int st)
 /* SIGKILL is asynchronous: kill() returns before the process is gone, and a non-persistent
  * tun device is only released when the LAST holder of its fd exits. Starting the next xray
  * right after the kill therefore raced the old one and failed with
- * "TUNSETIFF xraytun0 failed: Device or resource busy". Block until the pid is really gone
+ * "TUNSETIFF dummy1 failed: Device or resource busy". Block until the pid is really gone
  * (for our own child that means: its reaper thread has waitpid()ed it). */
 static void kill_and_wait(pid_t pid)
 {

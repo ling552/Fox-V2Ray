@@ -1,3 +1,80 @@
+# Fox V2Ray v7.2.0 Release Notes
+
+A build on top of v7.1.1. `update.json` still points at v7.1.0 until this build is published as a formal
+release (GitHub Actions, *formal*).
+
+## Hotspot clients: "no network" or "huge latency" as soon as the engine ran
+
+With **Enable IPv6** off (the default), the root engine switched IPv6 off for the whole phone - and for
+everybody on its hotspot:
+
+- `ip6tables mangle PREROUTING` dropped every inbound IPv6 packet that did not come from four cellular
+  interface prefixes or `lo`. That is the hotspot interface, so a client lost the IPv6 that Android's
+  tethering had just advertised to it - including its DNS queries to the phone's IPv6 address.
+- IPv6 forwarding was switched off, and the phone's own ICMPv6 was dropped in `OUTPUT`, so an ICMPv6 "no
+  route" aimed at a client never left the phone.
+- A client therefore waited for a timeout on IPv6 before every connection, or got no answer at all;
+  the same with "Allow tether from proxy" on or off, because none of this depended on it.
+
+Now:
+
+- **Hotspot clients that are not proxied are not touched.** No inbound drop, no forwarding reject, IPv6
+  forwarding stays as Android set it: the hotspot behaves as with the engine off.
+- **The phone's own IPv6 switch** is `filter/OUTPUT -> XRAY_V6_BLOCK` and answers with REJECT "no route"
+  instead of a DROP: a socket that tried IPv6 fails at once and falls back to IPv4. xray, the radio
+  (IMS), the excluded apps, loopback / link-local / multicast destinations and ICMPv6 neighbour
+  discovery, MLD and the kernel's error messages pass. A client's DNS over IPv6 to the phone reaches
+  Android's resolver again.
+- **Proxied clients** get that "no route" for forwarded IPv6 - and it does reach them now - and the
+  phone stops advertising IPv6 on a proxied hotspot (router advertisements are dropped), so they use the
+  proxied IPv4 at once.
+- **Proxied clients, direct flows fixed:** `HOTSPOT_PREROUTING` marked "everything that did not come in
+  through the tun", which also caught the upstream interface - where the replies of a client's *direct*
+  connections arrive (a LAN address, the upstream's own subnet). They were sent into the tun and lost, so
+  a proxied client could not reach the LAN / intranet. The current upstream interface is RETURNed first,
+  and follows network handovers.
+- **TPROXY engine:** forwarded IPv6 of hotspot clients is refused only while they are proxied.
+- **Expose SOCKS5 port to LAN:** the address list puts IPv4 first and offers no IPv6 address while IPv6
+  is off - the inbound binds `0.0.0.0` then, so such an address was refused. A hotspot client that had
+  copied one saw "cannot connect to the phone's proxy".
+
+## Harder to detect for an app that is excluded
+
+- **The tun is no longer called `xraytun0`.** An app looking for a VPN / proxy enumerates the network
+  interfaces and flags every name containing `tun` / `tap` / `ppp`; that name was the one thing an
+  excluded app could still see. The interface is `dummy1` now (reads as the next of the `dummy0` Android
+  kernels carry). The name in the xray config does not matter - Android xray uses the fd the service hands
+  it - so a config written before this build still runs, and the config is regenerated on the first start
+  after the flash anyway. `uninstall.sh` cleans up both names.
+- **The LAN SOCKS5 port is closed on this phone.** With "Expose SOCKS5 port to LAN" on (default port
+  10808), any app could find a listening SOCKS proxy by scanning localhost. Apps (uid 10000 and up) get
+  a TCP reset / ICMP unreachable for it; the devices on the LAN or hotspot that it is for are not
+  affected, since their requests never pass `OUTPUT`.
+- **Excluded apps keep their IPv6** while IPv6 is off, exactly as they keep their IPv4: they are no more
+  proxied over the one than over the other.
+- What stays visible: the interface is point-to-point with address `198.18.0.1`, and a check that flags
+  *any* unknown point-to-point interface will still see it. The TPROXY root engine (Network settings, Root
+  engine) creates no interface at all.
+
+## Neko layout: one save action per modal, and the header in NekoBox's own style
+
+7.1.1 made every modal header visible again and added a bottom save bar to the edit-subscription and
+config-detail modals - so those two showed the classic glass header with its ✓ **and** a "保存" button
+underneath. Now:
+
+- In the NekoBox layout a modal's top bar is the app bar's sibling: the same flat surface and height, a
+  back arrow and title at the left, plain icon buttons, with the Material icons the app bar uses instead
+  of the ← / ✓ / ✕ text glyphs (restored when switching back to classic).
+- A modal that has the bottom save bar saves from the bar; its header keeps back and title only - in both
+  layouts.
+
+## No English flash on start
+
+The page is written in English and was translated only after the engine settings had been read (several
+shell round trips), so a non-English interface showed English first. The language is now known before
+the first paint (mirrored into the app settings, which `theme.js` reads synchronously in `<head>`), and a
+non-English page is kept invisible until the translated paint.
+
 # Fox V2Ray v7.1.1 Release Notes
 
 A test build on top of v7.1.0. Only the third number moves, and `update.json` still

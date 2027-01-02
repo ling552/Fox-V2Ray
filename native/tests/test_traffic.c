@@ -29,7 +29,7 @@ int nl_addr_list_v6(const char *dev, char *out, size_t cap) { (void)dev; (void)o
 /* ifindex 7 = hotspot "ap0"; 9 = the upstream "wlan0" (its gateway must never become a client); 4 = the tun */
 const char *mv_ifname(unsigned idx, char *buf)
 {
-    const char *n = idx == 7 ? "ap0" : idx == 9 ? "wlan0" : idx == 4 ? "xraytun0" : NULL;
+    const char *n = idx == 7 ? "ap0" : idx == 9 ? "wlan0" : idx == 4 ? TUN_NAME : NULL;
     if (n) strcpy(buf, n);
     return n;
 }

@@ -1,5 +1,9 @@
 /* ===== Material Design 3 — Fox V2Ray ===== */
 
+/* Set by theme.js in <head> when the interface language is not English, taken off by
+   main.js after the first translated paint: the HTML is English until then. */
+html.mv-l10n-pending body { visibility: hidden; }
+
 /* MD3 Color Tokens — dark/green fallback; theme.js sets the real light/dark scheme at runtime */
 :root {
     /* Primary */
@@ -1862,6 +1866,8 @@ textarea::placeholder { color: var(--md-outline); }
     margin: 0;
     min-height: 46px;
 }
+/* A modal with that bar saves from the bar: the header's ✓ would be a second save button for the same action. */
+.modal-header.with-save-bar .check-btn { display: none; }
 
 .modal-header h2 {
     font-family: var(--md-font-display);

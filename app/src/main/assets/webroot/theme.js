@@ -8,7 +8,10 @@
     'use strict';
 
     var DEFAULT_SEED = '#006E1C';                 // Material baseline green
-    var DEFAULTS = { theme: 'system', color: 'system', seed: DEFAULT_SEED, bg: false, bgTheme: false, bgSeed: '', bgDim: 35, bgPure: false, bgPanel: 78, bgBlur: 60, bgTopFrost: false, dpi: 100, layout: 'classic' };
+    var DEFAULTS = { theme: 'system', color: 'system', seed: DEFAULT_SEED, bg: false, bgTheme: false, bgSeed: '', bgDim: 35, bgPure: false, bgPanel: 78, bgBlur: 60, bgTopFrost: false, dpi: 100, layout: 'classic', lang: '' };
+    // The interface languages of i18n.js. The explicit choice lives here as well as in the engine settings so
+    // that it is known before the first paint (see resolveLang below); '' = follow the system.
+    var LANGS = ['en', 'zh', 'zh-tw', 'ru', 'vi', 'fa'];
     var BG_KEY = 'mv_bg_image';                   // wallpaper data URL (downscaled JPEG), per-device
     var MIN_SDK_SYSTEM_COLOR = 31;                // Monet / dynamic colour exists from Android 12 (API 31); Default and a custom colour work everywhere
 
@@ -159,7 +162,8 @@
             // off — a fully sharp panel over a picture reads as a hole in the page.
             bgBlur: Math.max(10, Math.min(100, Number(o.bgBlur) >= 0 ? Math.round(Number(o.bgBlur)) : DEFAULTS.bgBlur)),
             bgTopFrost: o.bgTopFrost === true,
-            bgTuneV2: o.bgTuneV2 === true
+            bgTuneV2: o.bgTuneV2 === true,
+            lang: typeof o.lang === 'string' && LANGS.indexOf(o.lang) >= 0 ? o.lang : ''
         };
     }
     function getImage() { try { return (global.localStorage && localStorage.getItem(BG_KEY)) || ''; } catch (e) { return ''; } }
@@ -209,6 +213,37 @@
 
     var prefs = load();
     var img = getImage();
+
+    // ---------------------------------------------------------------- language
+    // The same mapping main.js (detectSystemLanguage) applies later, on the
+    // locale list the WebView reports: first supported language wins, zh-TW /
+    // zh-HK / zh-MO / zh-Hant are Traditional, everything unsupported is English.
+    function detectLang() {
+        var list = (global.navigator && global.navigator.languages && global.navigator.languages.length)
+            ? global.navigator.languages
+            : [global.navigator && (global.navigator.language || global.navigator.userLanguage) || ''];
+        for (var i = 0; i < list.length; i++) {
+            var tag = String(list[i] || '').toLowerCase().replace(/_/g, '-');
+            if (!tag) continue;
+            var base = tag.split('-')[0];
+            if (base === 'zh') return /(^|-)(tw|hk|mo|hant)(-|$)/.test(tag) ? 'zh-tw' : 'zh';
+            if (LANGS.indexOf(base) >= 0) return base;
+        }
+        return 'en';
+    }
+    // Explicit choice (the "Language" setting), else the system's.
+    function resolveLang(p) { return p.lang && LANGS.indexOf(p.lang) >= 0 ? p.lang : detectLang(); }
+    var lang = resolveLang(prefs);
+    // index.html is written in English and translated by applyI18n() once the scripts have run. Until then the page
+    // is not shown: an interface that is not English would otherwise flash English for as long as the engine
+    // settings take to load. main.js takes the mark off right after the first translated paint; the timer is only
+    // for the case that it never gets there (a script that did not run).
+    if (lang !== 'en') {
+        var rootEl = document.documentElement;
+        rootEl.classList.add('mv-l10n-pending');
+        setTimeout(function () { rootEl.classList.remove('mv-l10n-pending'); }, 3000);
+    }
+    document.documentElement.lang = ({ 'zh': 'zh-CN', 'zh-tw': 'zh-TW' })[lang] || lang;
 
     function resolve(p) {
         var dark = p.theme === 'dark' || (p.theme === 'system' && systemIsDark());
@@ -283,6 +318,10 @@
     global.MVTheme = {
         get: function () { return Object.assign({}, prefs); },
         set: update,
+        // The interface language as it stands: the explicit choice, else the system's.
+        lang: function () { return resolveLang(prefs); },
+        // '' gives the choice back to the system.
+        setLang: function (l) { update({ lang: (typeof l === 'string' && LANGS.indexOf(l) >= 0) ? l : '' }); },
         apply: apply,
         hasImage: function () { return !!img; },
         getImage: function () { return img; },

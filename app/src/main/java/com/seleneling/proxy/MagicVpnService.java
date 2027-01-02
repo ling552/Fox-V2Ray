@@ -228,13 +228,13 @@ public class MagicVpnService extends VpnService {
         b.setMtu(mtu >= 1280 && mtu <= 9000 ? mtu : 1350);
         boolean v6 = st.optBoolean("enableIPv6", false);
 
-        b.addAddress("198.18.0.1", 16); // Sync with root mode xraytun0
+        b.addAddress("198.18.0.1", 16); // Sync with root mode tun
         // "Enable IPv6" off: the Builder gets no IPv6 address, route or DNS server (and no allowFamily(AF_INET6)),
         // so Android adds an unreachable ::/0 route to the VPN network and IPv6 fails at once with ENETUNREACH,
         // neither entering the tunnel nor leaving through the physical interface. Do not call allowBypass().
         if (v6) {
-            b.addAddress("fdfe:dcba:9876::1", 64); // Sync with root mode xraytun0
-            b.addAddress("2001:db8:7872:6179::1", 64); // Sync with root mode xraytun0
+            b.addAddress("fdfe:dcba:9876::1", 64); // Sync with root mode tun
+            b.addAddress("2001:db8:7872:6179::1", 64); // Sync with root mode tun
         }
         if (routed) {
             b.addRoute("0.0.0.0", 0);

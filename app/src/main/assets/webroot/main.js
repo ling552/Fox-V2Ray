@@ -69,6 +69,14 @@ function t(key, variables = {}) {
     return text;
 }
 
+// The explicit choice is mirrored into the app settings (MVTheme.lang): theme.js reads them in <head>, before
+// anything else runs, so the next start already knows the language. '' = follow the system.
+function mirrorLanguage() {
+    if (typeof MVTheme !== 'object' || !MVTheme) return;
+    const want = (advSettings.lang && i18n[advSettings.lang]) ? advSettings.lang : '';
+    if (MVTheme.get().lang !== want) MVTheme.setLang(want);
+}
+
 function changeLanguage(lang) {
     if (lang === 'auto') {
         delete advSettings.lang;          // back to following the system
@@ -78,6 +86,7 @@ function changeLanguage(lang) {
         currentLang = lang;
         advSettings.lang = lang;
     }
+    mirrorLanguage();
     applyI18n();
     updateLanBypassSummary();
     updateDnsSummary();
@@ -85,6 +94,20 @@ function changeLanguage(lang) {
     renderProfiles();
     saveAdvancedSettingsForm(true); 
 }
+
+// First paint in the right language. The HTML is English; it used to stay on screen in English until
+// bindSettingsToFormView() had the engine settings (several shell round trips) and translated it. The language is
+// known before that (MVTheme.lang, see mirrorLanguage), so it is applied now - this runs while the page is
+// still being parsed, before anything is painted - and again on DOMContentLoaded for the rest of the markup.
+// theme.js keeps a non-English page invisible (html.mv-l10n-pending) until the second pass is done.
+(function primeLanguage() {
+    const early = (typeof MVTheme === 'object' && MVTheme) ? MVTheme.lang() : '';
+    if (early && i18n[early]) { currentLang = early; applyI18n(); }
+    const reveal = () => document.documentElement.classList.remove('mv-l10n-pending');
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => { applyI18n(); reveal(); }, { once: true });
+    } else reveal();
+})();
 
 function showLoading(textKey) {
     const overlay = document.getElementById('loading-overlay');
@@ -1073,7 +1096,9 @@ function validateCustomConfig(text) {
     if (!tunIn) {
         return { ok: false, error: t('pro_err_no_tun'), warnings };
     }
-    if ((tunIn.settings?.name || '') !== 'xraytun0') {
+    // With XRAY_TUN_FD set, Android xray uses the fd the service hands it and ignores this name, so a
+    // professional config written before 7.2 (xraytun0) still runs; the template names the current one.
+    if ((tunIn.settings?.name || '') !== TUN_NAME_UI && (tunIn.settings?.name || '') !== 'xraytun0') {
         return { ok: false, error: t('pro_err_tun_name'), warnings };
     }
     if (tunIn.tag !== 'tun-in') warnings.push(t('pro_warn_tun_tag'));
@@ -5601,7 +5626,7 @@ function updateExposeSocksVisibility() {
 // ----- Local addresses of this device (hotspot / Wi-Fi / USB tethering ...) -----
 
 // Interfaces whose addresses never help a LAN client: loopback and Xray's own tun.
-const LOCAL_ADDR_SKIP_IFACE_RE = /^(lo|xraytun\d*|tun\d*)$/i;
+const LOCAL_ADDR_SKIP_IFACE_RE = /^(lo|dummy1|xraytun\d*|tun\d*)$/i;   // loopback and the tun root engine's interface (dummy1; xraytun0 before 7.2)
 let _localAddrCache = [];
 
 // Parses `ip -o addr show`:  "12: ap0    inet 192.168.43.1/24 brd ... scope global ap0\"
@@ -5720,7 +5745,12 @@ function updateExposeSocksInfo() {
         return;
     }
     addRow(`${GATEWAY_LOCAL_HOST}:${port}`);
-    _localAddrCache.forEach(a => addRow(a.v6 ? `[${a.addr}]:${port}` : `${a.addr}:${port}`, a.iface));
+    // IPv4 first. While IPv6 is off the inbound binds 0.0.0.0 only (helper.js, buildExposedSocksInbounds), so an
+    // IPv6 address would be refused: it is not offered then. A hotspot client that pointed its proxy at such an
+    // address saw "cannot connect to the phone's proxy" for as long as the setting lasted.
+    const v6On = advSettings.enableIPv6 === true;
+    _localAddrCache.slice().sort((a, b) => (a.v6 ? 1 : 0) - (b.v6 ? 1 : 0))
+        .forEach(a => { if (a.v6 && !v6On) return; addRow(a.v6 ? `[${a.addr}]:${port}` : `${a.addr}:${port}`, a.iface); });
 }
 
 function toggleSubSettingField(triggerId, subPanelId) {
@@ -6037,6 +6067,10 @@ function syncQueryStrategyHint() {
 function bindSettingsToFormView() {
     migrateDnsSettings();
     currentLang = resolveLanguage();
+    // The engine settings are the source of truth (an imported settings file may carry another language than the
+    // mirror knew at start): the first paint follows the mirror, this pass follows the settings, and the mirror is
+    // brought in step so the next start needs no switch at all.
+    mirrorLanguage();
     applyI18n();
 
     document.getElementById('set-loglevel').value = advSettings.loglevel || "none";
@@ -8901,12 +8935,12 @@ function copyLogToClipboard() {
  *
  * One tab with two sub-tabs and one poller (the timer reads only what the visible sub-tab needs):
  *
- *   "Tunnel" (tun)  Everything that crosses xraytun0, once per second: speed chart and totals.
- *     root          /sys/class/net/xraytun0/statistics/{tx,rx}_bytes through a plain `cat`. No
+ *   "Tunnel" (tun)  Everything that crosses the tun (dummy1), once per second: speed chart and totals.
+ *     root          /sys/class/net/dummy1/statistics/{tx,rx}_bytes through a plain `cat`. No
  *                   iptables involved, so a 1 s cadence stays cheap.
  *     non-root      the host (KsuBridge.trafficStats) reads the VPN interface counters through
  *                   Android's TrafficStats API. There is no per-IP data without root.
- *   "Devices" (ip) Root only. Independent of xraytun0 and of the proxy: the service
+ *   "Devices" (ip) Root only. Independent of the tun and of the proxy: the service
  *                   (native/jni/service/traffic.c) counts every hotspot / LAN client at the phone's
  *                   own door. Upload = packets that arrive on the hotspot interface (mangle
  *                   PREROUTING, chain MV2R_HS_UP, `-i <ap-if> -s <ip>`); download = packets that
@@ -8919,19 +8953,19 @@ function copyLogToClipboard() {
  * Polling runs only while the Traffic tab is visible (see switchTab / _suspendBackgroundWork).
  * In root mode the rules stay in the kernel until "Stop counting" or uninstall.sh removes them.
  */
-const TMON_POLL_MS = 1000;       // Tunnel sub-tab: xraytun0 totals, once per second
+const TMON_POLL_MS = 1000;       // Tunnel sub-tab: tun totals, once per second
 const TMON_IP_POLL_MS = 2000;    // Devices sub-tab: iptables snapshot, heavier than a sysfs read
 const TMON_MAX_SAMPLES = 120;    // chart window: 2 minutes at 1 s
 const TMON_MAX_ROWS = 100;
-const TMON_IFACE = 'xraytun0';
+const TMON_IFACE = TUN_NAME_UI;
 const TMON_TUN_FILE = `${STUB_DIR}/run/traffic_tun`;   // one line written by the service: T <tx> <rx> <devRx> <devTx> <ms> <iface>
 // The applet binary lives in the module, not in the APK: an APK updated without reflashing the zip
 // still has the older `proxy_control`, whose verb list knows nothing about traffic_tun. This reads the
 // same counters, with the same clock, in one shell: /proc/uptime and the two sysfs files are all read
 // inside that one call, so the delta is still divided by the time that really passed between reads.
-// `xraytun0` is only what openxtun asks for; a name already held by a dying instance is not granted, so
-// the scan picks whatever the core's tun is really called (xraytun<N>, then tun<N> as a last resort).
-const _TMON_TUN_SYS = `IF=""; for n in $(ls /sys/class/net); do case "$n" in xraytun*) IF="$n";; tun*) [ -n "$IF" ] || IF="$n";; esac; done; MS=$(awk '{printf "%.0f", $1*1000}' /proc/uptime 2>/dev/null); RX=-1; TX=-1; if [ -n "$IF" ]; then RX=$(cat "/sys/class/net/$IF/statistics/rx_bytes" 2>/dev/null) || RX=-1; TX=$(cat "/sys/class/net/$IF/statistics/tx_bytes" 2>/dev/null) || TX=-1; fi; set -- $(awk -v skip="$IF" 'NR>2 { gsub(/:/, " "); if ($1 != "lo" && $1 != skip) { r += $2; t += $10 } } END { printf "%d %d\\n", r, t }' /proc/net/dev 2>/dev/null); echo "T \${TX:--1} \${RX:--1} \${1:--1} \${2:--1} \${MS:-0} \${IF:--}"`;
+// `dummy1` is only what the service asks for; a name already held by a dying instance is not granted, so
+// the scan picks whatever the core's tun is really called (xraytun<N> = builds up to 7.1, then tun<N> as a last resort).
+const _TMON_TUN_SYS = `IF=""; for n in $(ls /sys/class/net); do case "$n" in ${TUN_NAME_UI}) IF="$n";; xraytun*) IF="$n";; tun*) [ -n "$IF" ] || IF="$n";; esac; done; MS=$(awk '{printf "%.0f", $1*1000}' /proc/uptime 2>/dev/null); RX=-1; TX=-1; if [ -n "$IF" ]; then RX=$(cat "/sys/class/net/$IF/statistics/rx_bytes" 2>/dev/null) || RX=-1; TX=$(cat "/sys/class/net/$IF/statistics/tx_bytes" 2>/dev/null) || TX=-1; fi; set -- $(awk -v skip="$IF" 'NR>2 { gsub(/:/, " "); if ($1 != "lo" && $1 != skip) { r += $2; t += $10 } } END { printf "%d %d\\n", r, t }' /proc/net/dev 2>/dev/null); echo "T \${TX:--1} \${RX:--1} \${1:--1} \${2:--1} \${MS:-0} \${IF:--}"`;
 let _tmonTunSvc = null;         // null = untried, true = the module answers traffic_tun, false = read sysfs
 let _tmonTimer = null;
 let _tmonBusy = false;
@@ -9050,7 +9084,7 @@ function _tmonParse(out) {
     return r;
 }
 
-// One sample of the tunnel's counters: xraytun0's tx / rx, the phone's own totals of every other
+// One sample of the tunnel's counters: the tun's tx / rx, the phone's own totals of every other
 // interface, and the moment the service read them (CLOCK_MONOTONIC, ms). "T -1 -1 ..." while the
 // interface does not exist.
 function _tmonParseTun(out) {
@@ -9305,7 +9339,7 @@ function renderTrafficChart() {
 
 // ---- Devices sub-tab: per device (IPs that share a MAC are one device)
 
-// Folds the per-IP counters into devices. Key order: this device (xraytun0's own addresses) first,
+// Folds the per-IP counters into devices. Key order: this device (the tun's own addresses) first,
 // then the MAC the IP was last seen with, then the bare IP. A device's rate is the sum of its
 // IPs' rates, each computed from that IP's own delta: an IP that only now got its MAC attached
 // would otherwise add its whole history to the device as one false spike.

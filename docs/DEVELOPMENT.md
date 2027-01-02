@@ -8,7 +8,7 @@ Magic V2Ray is a transparent proxy manager for Android built around [Xray-core](
 
 | | Root mode | Non-root mode |
 |---|---|---|
-| Capture traffic | Netfilter (iptables/ip6tables `mangle`/`nat`/`filter`) + policy routing + a TUN device `xraytun0` | Android `VpnService` |
+| Capture traffic | Netfilter (iptables/ip6tables `mangle`/`nat`/`filter`) + policy routing + a TUN device `dummy1` | Android `VpnService` |
 | Engine owner | A native daemon (`xhuskydg_helper service`) started at boot by the module | `MagicVpnService` inside the app |
 | Per-app bypass | uid-based iptables chain `XRAY_EXCLUDE_APP` | `VpnService.addDisallowedApplication` |
 | Hotspot / tethering | `PREROUTING` interception, native | Optional, via Shizuku (`HotspotService`) |
@@ -32,7 +32,7 @@ The UI is an **HTML/JS WebUI** rendered in a WebView (`app/src/main/assets/webro
 | **STUB_DIR** | Runtime state in `/mnt/runtime/magicv2ray` (tmpfs, wiped at reboot and on every service start): `run/` (control pipe, status files) and `logs/`. |
 | **xhuskydg_helper** | The single native multi-call binary: `service`, `proxy_control`, `openxtun`, `vpnrun`, `dnsjson`, `tcping`, `obsprobe`, `runas`, `get_randport`, `curl`. |
 | **proxy_control** | Client applet that sends a verb (`start`, `stop`, `status`, …) to the service's control FIFO. The WebUI always drives the engine through this. |
-| **xraytun0** | TUN device used by the default (`tun`) root engine. |
+| **dummy1** | TUN device used by the default (`tun`) root engine. |
 | **bpf2socks** | eBPF-to-SOCKS bridge (submodule `native/bpf2socks`), installed as `MODDIR/bin/bpf2socks`; used by the experimental root engine of the same name (§6.5). |
 | **XRAY UID** | Xray runs as uid `9999` (nobody, gid 0), just below the app range and inside the system-uid range 0-9999 that Doze / Battery Saver exempt. This uid is what makes Xray bypass the tun (there is **no fwmark** since v7.0). Builds before this change used `999909999`; their rules are removed on upgrade. |
 | **External session** | A temporary node/settings request from another app or website (`magicv2ray://connect`, see `API.md`). |
@@ -163,9 +163,9 @@ One static-ish binary replaces the former `service.sh` + `iptables`/`ip`/busybox
 
 **Requirements:** kernel must expose the legacy xtables sockopt interface (`ip_tables`/`ip6_tables`); nft-only kernels are unsupported. The `xtables.lock` path can be overridden with `MV_XTABLES_LOCK`.
 
-### 6.3 Root-mode packet path (mark → policy route → `xraytun0`)
+### 6.3 Root-mode packet path (mark → policy route → `dummy1`)
 
-This section describes the default `tun` engine (for `bpf2socks`, see §6.5). Root mode does **not** use TPROXY or REDIRECT. Every packet that should be proxied is **marked** in `mangle`, a policy-routing rule sends marked packets to routing table 100, whose default route is the TUN device `xraytun0`. Xray reads the TUN (`tun-in`), applies its own routing and dials out. Xray's own sockets are exempted by **uid**, not by mark.
+This section describes the default `tun` engine (for `bpf2socks`, see §6.5). Root mode does **not** use TPROXY or REDIRECT. Every packet that should be proxied is **marked** in `mangle`, a policy-routing rule sends marked packets to routing table 100, whose default route is the TUN device `dummy1`. Xray reads the TUN (`tun-in`), applies its own routing and dials out. Xray's own sockets are exempted by **uid**, not by mark.
 
 ```
   local app socket (uid N)                 hotspot / tethered client
@@ -180,12 +180,12 @@ This section describes the default `tun` engine (for `bpf2socks`, see §6.5). Ro
         6. uid 1001 (radio)       RETURN
         7. networkMode 1/2: skip or restrict by mobile interfaces
         8. uid 0-max              → MARK PROXY_MARK (bit 30, 0x40000000)
-          │                                          │ -i != xraytun0, proto tcp/udp/icmp → MARK
+          │                                          │ -i != dummy1, proto tcp/udp/icmp → MARK
           ▼                                          ▼
    ip rule pref 1010: fwmark 0x40000000/0x40000000 → table 100
-   table 100: default dev xraytun0  (+ blackhole route, metric 4000, so marked packets are dropped, not leaked, while the tun is down)
+   table 100: default dev dummy1  (+ blackhole route, metric 4000, so marked packets are dropped, not leaked, while the tun is down)
           ▼
-      xraytun0  ──►  Xray tun-in  ──►  routing / DNS / outbounds  ──►  socket owned by uid 9999
+      dummy1  ──►  Xray tun-in  ──►  routing / DNS / outbounds  ──►  socket owned by uid 9999
                                                                           │
                                            (optional) ip rule pref 1000: uidrange 9999 → upstream interface table
                                                                           ▼
@@ -202,9 +202,9 @@ Important points:
   * `iface.c` calls it outside `g_lock` and caches the answer: refreshed on route/rule events and `reapply`; on idle ticks after 60 s (5 s while empty). A pinned interface runs it only when netd offers no network.
   * If the cached interface has no default route (or Java fails), `fallback_upstream()` picks one from netd's tables.
 * **Backup rule** (all upstream modes): `uidrange 9999 lookup <iface>` at pref `31500`, between netd's default rule (31000) and `unreachable` (32000). The interface is the default network, else the last Java answer, else netd's tables; with none the previous rule stays. Removed on service shutdown.
-* **Other ip rules** (pref): `1000` uid→upstream table (always, while a physical network exists), `1010` fwmark → table 100, `5000` `iif lo` goto `6000`, `5010` `iif xraytun0` lookup main (suppress prefix length 0), `5020` `iif xraytun0` goto `6000`, `5025` bypass destinations → main, `5030` LAN source ranges → table 100 (tethering), `6000` no-op landing point. IPv6 mirrors the same prefs when enabled; otherwise IPv6 is made unreachable/dropped.
-* **Hotspot / tethering:** `HOTSPOT_PREROUTING` marks forwarded traffic that did not come from `xraytun0` (TCP/UDP/ICMP for v4); `5030` rules route tethered LAN sources to table 100; a `nat PREROUTING` rule DNATs tethered DNS (port 53) to `1.1.1.1` so it enters the tun and is hijacked by Xray; TCP MSS is clamped on `-o xraytun0`.
-* **Filter table:** `FORWARD` accepts anything entering/leaving the tun; `OUTPUT` REJECTs (tcp-reset) apps with uid ≥ `HIDE_UID_LO` (except Xray and the app itself) from reaching the proxy inbound `127.17.1.3:808` and the plain pool `127.18.0.0/16:80`; `XRAY_EXCLUDE_TUN` drops excluded uids bound to `xraytun0` (`SO_BINDTODEVICE` leak).
+* **Other ip rules** (pref): `1000` uid→upstream table (always, while a physical network exists), `1010` fwmark → table 100, `5000` `iif lo` goto `6000`, `5010` `iif dummy1` lookup main (suppress prefix length 0), `5020` `iif dummy1` goto `6000`, `5025` bypass destinations → main, `5030` LAN source ranges → table 100 (tethering), `6000` no-op landing point. IPv6 mirrors the same prefs when enabled; otherwise the phone's own IPv6 is switched off by `filter/OUTPUT -> XRAY_V6_BLOCK` (REJECT `no route`, so a socket fails at once; xray, radio, the excluded apps, loopback / link-local / multicast and ICMPv6 NDP / MLD / errors pass). Hotspot clients that are **not** proxied are left alone (their IPv6 and IPv6 forwarding stay as Android set them); proxied ones get `filter/FORWARD -> HOTSPOT_FORWARD` REJECT `no route` and no more IPv6 RAs from the phone.
+* **Hotspot / tethering:** `HOTSPOT_PREROUTING` marks forwarded traffic that did not come from `dummy1` (TCP/UDP/ICMP for v4) - after a RETURN for the current upstream interface, so the replies of a client's direct flows are not pulled into the tun (`hs_upstream_rule`, refreshed on network events); `5030` rules route tethered LAN sources to table 100; a `nat PREROUTING` rule DNATs tethered DNS (port 53) to `1.1.1.1` so it enters the tun and is hijacked by Xray; TCP MSS is clamped on `-o dummy1`.
+* **Filter table:** `FORWARD` accepts anything entering/leaving the tun; `OUTPUT` REJECTs (tcp-reset) apps with uid ≥ `HIDE_UID_LO` (except Xray and the app itself) from reaching the proxy inbound `127.17.1.3:808` and the plain pool `127.18.0.0/16:80`; `XRAY_EXCLUDE_TUN` drops excluded uids bound to `dummy1` (`SO_BINDTODEVICE` leak).
 * **Hold/release:** `XRAY_HOLD` / `XRAY_HOLD_OUT` rules reject traffic during restarts (fail-closed). `root_direct_window()` temporarily lets uid 0 bypass the blackhole so `dnsjson` can resolve outbound domains while the tun is down.
 * **Tun addressing:** `198.18.0.1/16`, plus (IPv6) `fdfe:dcba:9876::1/64` and `2001:db8:7872:6179::1/64`; MTU from setting `mtu` (default 1350). The tun is created by the service (`TUNSETIFF`), the fd passed to Xray as `XRAY_TUN_FD`.
 * **FakeDNS IPv6 pool** must not be `fc00::/7` (Chromium treats ULA as private → local-network-access prompt); the project uses `2001:2::/48`.
@@ -540,7 +540,7 @@ sequenceDiagram
     PC->>S: REQ <reply-fifo> start  (run/control.pipe)
     S->>S: queue -> executor thread
     S->>S: mv_xray_verify(xray)
-    S->>N: create xraytun0 (TUNSETIFF)
+    S->>N: create dummy1 (TUNSETIFF)
     S->>X: fork, drop uid/gid (ambient caps), exec with XRAY_TUN_FD, XRAY_LOCATION_ASSET
     S->>N: apply_routing_rules(): XRAY_MARK, ip rules, table 100
     S->>S: start monitors (iface, apps, latency, traffic)

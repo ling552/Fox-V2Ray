@@ -20,7 +20,8 @@ MODDIR=${0%/*}
 DATADIR="/data/adb/magic_v2ray"
 STUB_DIR="/mnt/runtime/magicv2ray"          # runtime state: a plain directory, no mount
 LEGACY_STUB_DIR="/dev/sysctl_stubs"        # older builds kept it on a private tmpfs there
-TUN_NAME="xraytun0"
+TUN_NAME="dummy1"                       # the tun root engine's interface (7.2+)
+LEGACY_TUN_NAME="xraytun0"              # what builds up to 7.1 called it
 TUN_ADDR="127.17.1.3"
 TUN_PORT="808"
 FWMARK=255
@@ -90,7 +91,7 @@ for bin in "$iptables" "$ip6tables"; do
     drop_rule "$bin" -t mangle -D POSTROUTING -j MV2R_HS_DN
     $bin -t mangle -F MV2R_HS_DN 2>/dev/null
     $bin -t mangle -X MV2R_HS_DN 2>/dev/null
-    # older builds: hooked on xraytun0
+    # older builds: hooked on the tun (xraytun0)
     drop_rule "$bin" -t mangle -D POSTROUTING -o "$TUN_NAME" -j MV2R_TRAFFIC
     $bin -t mangle -F MV2R_TRAFFIC 2>/dev/null
     $bin -t mangle -X MV2R_TRAFFIC 2>/dev/null
@@ -106,8 +107,6 @@ for bin in "$iptables" "$ip6tables"; do
 done
 
 # Standalone rules that were inserted directly into built-in chains.
-drop_rule "$iptables" -t mangle -D FORWARD -o "$TUN_NAME" -p tcp \
-    --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1350
 drop_rule "$iptables" -D OUTPUT -p tcp --dport "$TUN_PORT" -d "$TUN_ADDR" \
     -m owner --uid-owner 9999-2147483647 -j REJECT --reject-with tcp-reset
 drop_rule "$iptables" -D OUTPUT -p udp --dport "$TUN_PORT" -d "$TUN_ADDR" \
@@ -115,6 +114,11 @@ drop_rule "$iptables" -D OUTPUT -p udp --dport "$TUN_PORT" -d "$TUN_ADDR" \
 # current builds hide the ports from uid >= 10000 only (9999 is xray itself)
 drop_rule "$iptables" -D OUTPUT -p tcp --dport "$TUN_PORT" -d "$TUN_ADDR" \
     -m owner --uid-owner 10000-2147483647 -j REJECT --reject-with tcp-reset
+
+# Rules that name the tun: for both names, so an install that ran 7.1 or earlier is clean too.
+for TUN_NAME in "$TUN_NAME" "$LEGACY_TUN_NAME"; do
+drop_rule "$iptables" -t mangle -D FORWARD -o "$TUN_NAME" -p tcp \
+    --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1350
 
 for fam in "$iptables" "$ip6tables"; do
     drop_rule "$fam" -D FORWARD -i "$TUN_NAME" -j ACCEPT
@@ -128,6 +132,14 @@ drop_rule "$ip6tables" -D FORWARD -j REJECT --reject-with icmp6-no-route
 for net in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16; do
     drop_rule "$iptables" -t nat -D PREROUTING ! -i "$TUN_NAME" -d "$net" \
         -p udp --dport 53 -j DNAT --to 1.1.1.1
+done
+done
+
+# The IPv6-off switch of 7.2+ (filter OUTPUT -> XRAY_V6_BLOCK).
+for fam in "$iptables" "$ip6tables"; do
+    [ "$fam" = "$ip6tables" ] && drop_rule "$fam" -D OUTPUT -j XRAY_V6_BLOCK
+    $fam -t filter -F XRAY_V6_BLOCK 2>/dev/null
+    $fam -t filter -X XRAY_V6_BLOCK 2>/dev/null
 done
 # Any DNAT this build inserted with a user-configured resolver is caught by
 # the MV2R_DNS chain removal above.
@@ -157,6 +169,8 @@ log "removed policy routing rules"
 # --- 4. TUN device ---------------------------------------------------------
 $ip link set dev "$TUN_NAME" down 2>/dev/null
 $ip link del dev "$TUN_NAME" 2>/dev/null
+$ip link set dev "$LEGACY_TUN_NAME" down 2>/dev/null
+$ip link del dev "$LEGACY_TUN_NAME" 2>/dev/null
 
 # --- 5. sysctl restore -----------------------------------------------------
 # The gateway feature bind-mounts a stub over ip_forward so netd cannot reset

@@ -14,13 +14,17 @@
 #include <unistd.h>
 
 #define CHAIN "XRAY_EXCLUDE_APP"
-/* filter/XRAY_EXCLUDE_TUN, hooked from filter/OUTPUT with `-o xraytun0`: one `-m owner --uid-owner <uid> -j DROP`
+/* filter/XRAY_EXCLUDE_TUN, hooked from filter/OUTPUT with `-o dummy1`: one `-m owner --uid-owner <uid> -j DROP`
  * per excluded uid. The mangle ACCEPT above only keeps an excluded app from being *marked* into the tun; a socket
- * it binds to the tun itself (SO_BINDTODEVICE / `curl --interface xraytun0`, no CAP_NET_RAW needed on kernel >= 5.7)
- * never consults the fwmark rule: the kernel treats the destination as on-link and sends straight into xraytun0,
- * i.e. into the proxy, leaking the server exit IP to an app the user excluded. Nothing legitimate leaves xraytun0
+ * it binds to the tun itself (SO_BINDTODEVICE / `curl --interface dummy1`, no CAP_NET_RAW needed on kernel >= 5.7)
+ * never consults the fwmark rule: the kernel treats the destination as on-link and sends straight into dummy1,
+ * i.e. into the proxy, leaking the server exit IP to an app the user excluded. Nothing legitimate leaves dummy1
  * from an excluded uid, so refuse it. */
 #define TUN_CHAIN "XRAY_EXCLUDE_TUN"
+/* filter/XRAY_V6_BLOCK (routing.c, build_v6_block) is the IPv6-off switch of the tun engine. An excluded app is no
+ * more proxied over IPv6 than over IPv4, so it is RETURNed there too; the chain only exists while IPv6 is off, and
+ * a rule for a chain that is not there is simply not added. */
+#define V6_CHAIN "XRAY_V6_BLOCK"
 typedef struct { ipt_tx *m4, *m6, *f4, *f6; } xtx;   /* mangle + filter transactions, v4 and v6 */
 static worker_t g_mon;
 static pthread_mutex_t g_ex = PTHREAD_MUTEX_INITIALIZER;
@@ -239,12 +243,16 @@ static void uid_rule(long uid, bool add, xtx *x)
 {
     ipt_spec acc = IPT_SPEC(.owner = true, .uid_lo = uid, .uid_hi = uid, .target = MVT_ACCEPT);
     ipt_spec blk = IPT_SPEC(.owner = true, .uid_lo = uid, .uid_hi = uid, .target = MVT_DROP);
+    ipt_spec ret = IPT_SPEC(.owner = true, .uid_lo = uid, .uid_hi = uid, .target = MVT_RETURN);
     for (int i = 0; i < 2; i++) {
         int fam = i ? AF_INET6 : AF_INET;
         ipt_tx *m = x ? (i ? x->m6 : x->m4) : ipt_tx_begin(fam, "mangle");
         ipt_tx *f = x ? (i ? x->f6 : x->f4) : ipt_tx_begin(fam, "filter");
         if (m) { if (add) ipt_append(m, CHAIN, &acc); else ipt_delete(m, CHAIN, &acc); }
-        if (f) { if (add) ipt_append(f, TUN_CHAIN, &blk); else ipt_delete(f, TUN_CHAIN, &blk); }
+        if (f) {
+            if (add) ipt_append(f, TUN_CHAIN, &blk); else ipt_delete(f, TUN_CHAIN, &blk);
+            if (i) { if (add) ipt_append(f, V6_CHAIN, &ret); else ipt_delete(f, V6_CHAIN, &ret); }
+        }
         if (!x) { if (m) ipt_tx_commit(m); if (f) ipt_tx_commit(f); }
     }
 }

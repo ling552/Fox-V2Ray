@@ -15,7 +15,7 @@ Only your own helper `bin/xhuskydg_helper` is still used.
 | `src/iface.c`, `ula.c`, `iphunt.c` | active/upstream interface, uid rule (xray uid -> upstream table), IPv6 ULA decoy, IP hunter |
 | `src/exclude.c` | Exclude Apps + apps monitor (inotify instead of `inotifyd`); the monitor always runs and tracks the app uid that may reach the proxy inbound |
 | `src/latency.c` | latency monitor (built-in SOCKS5 client instead of `curl`) |
-| `src/traffic.c` | Traffic Monitor tab: per-source-IP counters of what enters `xraytun0` (see below) |
+| `src/traffic.c` | Traffic Monitor tab: per-source-IP counters of what enters `dummy1` (see below) |
 | `subupdate.c` | the hourly subscription auto-update loop of `service.sh` (`sub_loop`): a worker thread that runs our own `curl` applet (direct, then through the SOCKS5 inbound), decodes the body, and writes `pending_sublist.txt` for the WebUI |
 | `src/xray.c` | start/stop/reload, native `openxtun` (open tun, `TUNSETIFF`, `XRAY_TUN_FD`, exec) |
 | `src/control.c`, `main.c` | FIFO command loop (queue + request/reply), boot sequencer |
@@ -92,7 +92,7 @@ Without root the app drives `MagicVpnService` instead of this daemon: `VpnServic
 With *Enable IPv6* off, IPv6 is still routed into the tunnel and dropped by a leading `::/0 -> block` rule (like the root engine's ip6tables drop), so it cannot leak out of the physical interface.
 
 ## Traffic Monitor (`traffic.c`)
-Counts every hotspot / LAN client **at the phone's own door**, independent of `xraytun0` and of whether the proxy runs.
+Counts every hotspot / LAN client **at the phone's own door**, independent of `dummy1` and of whether the proxy runs.
 
 * Upload: `mangle PREROUTING -j MV2R_HS_UP` (position 1, the first hook a client packet meets), one counter-only rule
   `-i <ap-if> -s <ip>` per client.
@@ -100,7 +100,7 @@ Counts every hotspot / LAN client **at the phone's own door**, independent of `x
   POSTROUTING because reverse NAT (nat PREROUTING) runs after mangle PREROUTING; only there does the packet carry the
   client's own address again.
 * Clients are learned on every poll from the neighbour table (`nl_neigh_list`); `<ap-if>` is the interface of the
-  neighbour entry. Entries on `lo`, `xraytun0` or the upstream interface are never clients. v4 and v6, capped at 200
+  neighbour entry. Entries on `lo`, `dummy1` or the upstream interface are never clients. v4 and v6, capped at 200
   rules per family. There is no catch-all rule any more (it would count all inbound traffic of the phone).
 * `traffic_poll` creates chains/hooks/rules when missing, collapses duplicates, reads the counters and rewrites
   `run/traffic` atomically (`T tx rx`, `O 0|1`, `R <src> <pkts> <bytes>`, `D <dst> <pkts> <bytes>`, `H <if> <rx> <tx>`,
@@ -110,7 +110,7 @@ Counts every hotspot / LAN client **at the phone's own door**, independent of `x
   file (the next poll installs the rules). The switch survives restarts: service start calls `traffic_autostart()`,
   service shutdown calls `traffic_remove()`. While off, `traffic_poll` only reports `T` / `O 0`.
 * Block / limit (below) is a separate feature and keeps working whether counting is on or off.
-* Older builds hooked `-o xraytun0` (`MV2R_TRAFFIC`) and `-i xraytun0` (`MV2R_TRAFFIC_RX`); each poll removes those
+* Older builds hooked `-o dummy1` (`MV2R_TRAFFIC`) and `-i dummy1` (`MV2R_TRAFFIC_RX`); each poll removes those
   hooks and chains (`drop_legacy`), and `uninstall.sh` has an iptables fallback for both generations.
 * `traffic_reset` zeroes both chains.
 * **Counters survive table commits.** The kernel zeroes every counter on `IPT_SO_SET_REPLACE` and returns the old ones;

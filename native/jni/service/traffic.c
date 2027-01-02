@@ -1,7 +1,7 @@
 /* Traffic Monitor tab backend (replaces the iptables shell snippets the WebUI used to run).
  *
  * Counts what every hotspot / LAN client sends and receives, measured at the phone's own door - independent of
- * xraytun0 and of whether the proxy runs at all:
+ * dummy1 and of whether the proxy runs at all:
  *
  *   upload    mangle PREROUTING:   -j MV2R_HS_UP         (position 1; the first netfilter hook a client packet meets)
  *             MV2R_HS_UP:          -i <ap-if> -s <ip>   (no target: counter only), one rule per known client
@@ -22,7 +22,7 @@
  * counters back to the surviving entries (IPT_SO_SET_ADD_COUNTERS), so adding a source never resets the others.
  *
  * Output: TRAFFIC_FILE, rewritten atomically (the control reply buffer is far too small for a per-IP list).
- *   T <tx> <rx>               xraytun0 byte counters, -1 when the interface is absent (the Tunnel sub-tab)
+ *   T <tx> <rx>               dummy1 byte counters, -1 when the interface is absent (the Tunnel sub-tab)
  *   O <0|1>                   per-device counting is on / off
  *   E <4|6>                   the table of that family could not be loaded / edited
  *   R <src> <pkts> <bytes>    one line per client rule of the upload chain
@@ -58,7 +58,7 @@
 
 #define TM_CHAIN       "MV2R_HS_UP"
 #define RX_CHAIN       "MV2R_HS_DN"
-#define OLD_TM_CHAIN   "MV2R_TRAFFIC"       /* pre-hotspot builds: `-o xraytun0` */
+#define OLD_TM_CHAIN   "MV2R_TRAFFIC"       /* pre-hotspot builds: `-o xraytun0` (LEGACY_TUN_NAME) */
 #define OLD_RX_CHAIN   "MV2R_TRAFFIC_RX"    /* ... and `-i xraytun0` */
 #define TRAFFIC_OFF_FILE DATADIR "/traffic_off"
 #define CTL_CHAIN      "MV2R_TRAFFIC_CTL"
@@ -99,10 +99,10 @@ static long long read_stat_if(const char *ifn, const char *name)
     return atoll(b);
 }
 
-/* The tun the core actually owns. xraytun0 is what openxtun asks for, but the name is only a request:
+/* The tun the core actually owns. TUN_NAME is what the core asks for, but the name is only a request:
  * if a previous instance still holds it when the new one opens its fd, the kernel hands out the next
- * free name (xraytun1, ...), and a ROM may rename it. Scanning /sys/class/net for the core's own
- * prefix finds it; `tun<N>` is the last resort, the name a plain kernel gives a tun device. Returns
+ * free name, and a ROM may rename it. Scanning /sys/class/net for the name builds up to 7.1 used
+ * (xraytun<N>) or a plain `tun<N>` - the name a kernel gives a tun device - finds it. Returns
  * the empty string when there is no tun at all - the caller writes -1 counters then. */
 static const char *tun_ifname(char *buf, size_t cap)
 {
@@ -113,7 +113,7 @@ static const char *tun_ifname(char *buf, size_t cap)
     char best[IF_NAMESIZE] = "";
     struct dirent *e;
     while ((e = readdir(d))) {
-        bool xr = !strncmp(e->d_name, "xraytun", 7);
+        bool xr = !strncmp(e->d_name, "xraytun", 7);          /* what builds up to 7.1 asked the kernel for */
         bool tn = !strncmp(e->d_name, "tun", 3);
         if ((!xr && !tn) || strlen(e->d_name) >= sizeof best) continue;
         if (!best[0] || (xr && strncmp(best, "xraytun", 7) != 0))
@@ -169,7 +169,7 @@ static void dev_totals(const char *skip, long long *rx, long long *tx)
 /* The Tunnel sub-tab's whole sample in one line, written atomically to TUN_FILE:
  *   T <tx> <rx> <devRx> <devTx> <ms> <iface>
  * tx / rx are -1 while no tun exists; <iface> is "-" then, otherwise the name the core's tun really
- * has (see tun_ifname - xraytun0 is a request, not a guarantee). <ms> is CLOCK_MONOTONIC at the
+ * has (see tun_ifname - dummy1 is a request, not a guarantee). <ms> is CLOCK_MONOTONIC at the
  * moment the two counters were read: the page has to divide a delta by the time that really passed
  * between the two reads, not by the time between the two shell callbacks that carried them. That
  * latency is 100 ms one second and 2 s the next, which made one second read as a fraction of itself
@@ -195,8 +195,8 @@ int traffic_tun(void)
 #define UP_HOOK() IPT_SPEC(.target = MVT_JUMP, .jump_chain = TM_CHAIN)
 #define DN_HOOK() IPT_SPEC(.target = MVT_JUMP, .jump_chain = RX_CHAIN)
 /* what the old builds installed, for the clean-up */
-#define OLD_UP_HOOK() IPT_SPEC(.out_if = TUN_NAME, .target = MVT_JUMP, .jump_chain = OLD_TM_CHAIN)
-#define OLD_RX_HOOK() IPT_SPEC(.in_if = TUN_NAME, .target = MVT_JUMP, .jump_chain = OLD_RX_CHAIN)
+#define OLD_UP_HOOK() IPT_SPEC(.out_if = LEGACY_TUN_NAME, .target = MVT_JUMP, .jump_chain = OLD_TM_CHAIN)
+#define OLD_RX_HOOK() IPT_SPEC(.in_if = LEGACY_TUN_NAME, .target = MVT_JUMP, .jump_chain = OLD_RX_CHAIN)
 
 /* Interface name of an index; weak so the host tests can fake it. */
 __attribute__((weak)) const char *mv_ifname(unsigned idx, char *buf)

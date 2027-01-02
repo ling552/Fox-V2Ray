@@ -156,11 +156,16 @@ static void load_cfg(cfg_t *c)
 
 static void sysctl_w(const char *path, const char *v) { u_write(path, v); }
 
-static void enable_forward(bool ipv6)
+/* IPv6 forwarding only stays off while tethered clients are being proxied with IPv6 disabled: then their IPv6
+ * must not bypass the proxy. While they are NOT proxied ("Allow tether from proxy" off) the hotspot is not ours to
+ * change - switching it off took the IPv6 Android delegates to the hotspot away from every client, which made
+ * them wait for IPv6 timeouts on each connection ("latency is huge", "no network"). */
+static void enable_forward(bool ipv6, bool tether)
 {
     sysctl_w("/proc/sys/net/ipv4/ip_forward", "1");
-    sysctl_w("/proc/sys/net/ipv6/conf/all/forwarding", ipv6 ? "1" : "0");
-    sysctl_w("/proc/sys/net/ipv6/conf/default/forwarding", ipv6 ? "1" : "0");
+    bool v6_fwd = ipv6 || !tether;
+    sysctl_w("/proc/sys/net/ipv6/conf/all/forwarding", v6_fwd ? "1" : "0");
+    sysctl_w("/proc/sys/net/ipv6/conf/default/forwarding", v6_fwd ? "1" : "0");
 }
 
 /* "loose" rp_filter everywhere except lo/tun: fixes Samsung hotspot breakage. */
@@ -334,6 +339,21 @@ static void expose_rules(ipt_tx *t, int port, bool add)
     }
 }
 
+/* The LAN SOCKS5 port is for other devices. On this phone it stays closed: an app that scans localhost for
+ * a proxy (1080, 10808, 7890, ...) gets a TCP reset instead of a SOCKS greeting, so "is there a proxy on this
+ * device?" has no answer - the same hide_rules() applies to the loopback inbound, which is why this one was the
+ * only port an excluded app could still find. Requests from the LAN / hotspot arrive in PREROUTING / INPUT and
+ * never pass OUTPUT, so they are not touched; the app itself uses TUN_ADDR:TUN_PORT, never this port. */
+static void expose_hide_rules(ipt_tx *t, int port, bool add)
+{
+    ipt_spec tcp = SPEC(.proto = IPPROTO_TCP, .dport_lo = port, .owner = true, .uid_lo = HIDE_UID_LO,
+                        .uid_hi = 2147483647u, .target = MVT_REJECT, .reject_with = MVR_TCP_RESET);
+    ipt_spec udp = SPEC(.proto = IPPROTO_UDP, .dport_lo = port, .owner = true, .uid_lo = HIDE_UID_LO,
+                        .uid_hi = 2147483647u, .target = MVT_REJECT);
+    if (add) { NOP(ipt_insert(t, "OUTPUT", 1, &tcp)); NOP(ipt_insert(t, "OUTPUT", 1, &udp)); }
+    else { while (ipt_delete(t, "OUTPUT", &tcp) == 0) {} while (ipt_delete(t, "OUTPUT", &udp) == 0) {} }
+}
+
 /* Called under g_lock while the rules exist: moves the bypass to the port the WebUI listens on now. */
 void webui_rules_sync(void)
 {
@@ -408,26 +428,68 @@ static void build_xray_mark(ipt_tx *t, bool v6, const cfg_t *c)
     NOP(ipt_append(t, "OUTPUT", &SPEC(.target = MVT_JUMP, .jump_chain = "XRAY_MARK")));
 }
 
-/* IPv6 disabled: XRAY_MARK just drops local IPv6 (honouring networkMode), except uid 1001 (radio), as in IPv4. */
+/* IPv6 disabled: filter/OUTPUT -> XRAY_V6_BLOCK switches the phone's own IPv6 off - except what the stack
+ * needs to stay healthy and what the hotspot depends on:
+ *
+ *   - xray (uid / gid), the radio (IMS / VoLTE: the carrier's IMS bearer is often IPv6-only - issue #37), and
+ *     the excluded apps, which are no more proxied over IPv6 than over IPv4;
+ *   - loopback, link-local and multicast destinations;
+ *   - ICMPv6 neighbour discovery, MLD and the kernel's own error messages. Without them the phone does not
+ *     answer NS for its hotspot addresses (a client cannot even resolve its IPv6 gateway), and an ICMPv6
+ *     "no route" aimed at a client never leaves the phone - which to the client is the same as a blackhole;
+ *   - per networkMode, the interfaces the proxy is not used on.
+ *
+ * Everything else is REJECTed with "no route" instead of being dropped, so a socket that tried IPv6 fails at
+ * once and moves on to IPv4. This replaces a DROP in mangle/OUTPUT (the phone) and one in mangle/PREROUTING that
+ * ate every inbound IPv6 not from the cellular side - hotspot clients' DNS to the phone's IPv6 address, which is
+ * what Android's IPv6 tethering advertises, included. A client that lost every IPv6 query for seconds reads as
+ * "the hotspot is unusable / the latency is huge", whether or not its traffic was being proxied.
+ *
+ * Forwarded IPv6 of proxied hotspot clients is refused in filter/FORWARD (HOTSPOT_FORWARD, tethering only);
+ * clients that are not proxied keep the IPv6 Android gives them. */
+#define V6_BLOCK_CHAIN "XRAY_V6_BLOCK"
+#define V6_BLOCK_HOOK  SPEC(.target = MVT_JUMP, .jump_chain = V6_BLOCK_CHAIN)
+#define V6_BLOCK_UIDS  1024                 /* most uids an exclude list may name; the rest are simply not exempted */
+/* dest-unreachable, packet-too-big, time-exceeded, parameter-problem, echo-reply, MLD query/report/done,
+ * router solicitation / advertisement, neighbour solicitation / advertisement, MLDv2 report */
+static const int V6_CONTROL_TYPES[] = { 1, 2, 3, 4, 129, 130, 131, 132, 133, 134, 135, 136, 143 };
+
 static void build_v6_block(ipt_tx *t, const cfg_t *c)
 {
-    NOP(ipt_new_chain(t, "XRAY_EXCLUDE_APP"));
-    NOP(ipt_new_chain(t, "XRAY_MARK"));
-    NOP(ipt_append(t, "XRAY_MARK", &SPEC(.target = MVT_JUMP, .jump_chain = "XRAY_EXCLUDE_APP")));
-    NOP(ipt_append(t, "XRAY_MARK", &XRAY_SELF));      /* xray bypasses the tun by its uid: before the DNS capture */
-    NOP(ipt_append(t, "XRAY_MARK", &XRAY_SELF_GID));
-    /* Same exemption as the IPv4 chain (build_xray_mark). The carrier's IMS bearer (VoLTE/SMS) is often IPv6-only, so
-     * dropping the radio uid here can leave the phone unable to re-register IMS after its PDN is rebuilt. */
+    NOP(ipt_new_chain(t, V6_BLOCK_CHAIN));
+    NOP(ipt_flush_chain(t, V6_BLOCK_CHAIN));
+    NOP(ipt_append(t, V6_BLOCK_CHAIN, &XRAY_SELF));
+    NOP(ipt_append(t, V6_BLOCK_CHAIN, &XRAY_SELF_GID));
+    /* Excluded apps. The flush above dropped their rules; the apps monitor keeps the list current from here
+     * (exclude.c, uid_rule). */
+    {
+        static uint32_t uids[V6_BLOCK_UIDS];
+        int nu = exclude_uids(uids, V6_BLOCK_UIDS);
+        for (int i = 0; i < nu; i++)
+            NOP(ipt_append(t, V6_BLOCK_CHAIN, &SPEC(.owner = true, .uid_lo = uids[i], .uid_hi = uids[i], .target = MVT_RETURN)));
+    }
+    NOP(ipt_append(t, V6_BLOCK_CHAIN, &SPEC(.out_if = "lo", .target = MVT_RETURN)));
+    NOP(ipt_append(t, V6_BLOCK_CHAIN, &SPEC(.dst = "::1/128", .target = MVT_RETURN)));
+    NOP(ipt_append(t, V6_BLOCK_CHAIN, &SPEC(.dst = "fe80::/10", .target = MVT_RETURN)));
+    NOP(ipt_append(t, V6_BLOCK_CHAIN, &SPEC(.dst = "ff00::/8", .target = MVT_RETURN)));
     for (size_t i = 0; i < sizeof UID_EXCLUDE / sizeof *UID_EXCLUDE; i++)
-        NOP(ipt_append(t, "XRAY_MARK", &SPEC(.owner = true, .uid_lo = UID_EXCLUDE[i], .uid_hi = UID_EXCLUDE[i], .target = MVT_RETURN)));
+        NOP(ipt_append(t, V6_BLOCK_CHAIN, &SPEC(.owner = true, .uid_lo = UID_EXCLUDE[i], .uid_hi = UID_EXCLUDE[i], .target = MVT_RETURN)));
+    /* Proxied hotspot, IPv6 off: the phone stops advertising IPv6 on it (DROP, not REJECT: a REJECT would
+     * hand an error to Android's own RA daemon). Clients that already have an address get "no route" from
+     * filter/FORWARD and fall back to IPv4 at once. */
+    if (c->tether)
+        NOP(ipt_append(t, V6_BLOCK_CHAIN, &SPEC(.proto = IPPROTO_ICMPV6, .icmp = true, .icmp_type = 134, .target = MVT_DROP)));
+    for (size_t i = 0; i < sizeof V6_CONTROL_TYPES / sizeof *V6_CONTROL_TYPES; i++)
+        NOP(ipt_append(t, V6_BLOCK_CHAIN, &SPEC(.proto = IPPROTO_ICMPV6, .icmp = true, .icmp_type = V6_CONTROL_TYPES[i], .target = MVT_RETURN)));
     if (c->mode == 1) {
-        for (int i = 0; i < N_MOBILE_IF; i++) NOP(ipt_append(t, "XRAY_MARK", &SPEC(.out_if = MOBILE_IF[i], .target = MVT_RETURN)));
-        NOP(ipt_append(t, "XRAY_MARK", &SPEC(.target = MVT_DROP)));
+        for (int i = 0; i < N_MOBILE_IF; i++) NOP(ipt_append(t, V6_BLOCK_CHAIN, &SPEC(.out_if = MOBILE_IF[i], .target = MVT_RETURN)));
+        NOP(ipt_append(t, V6_BLOCK_CHAIN, &SPEC(.target = MVT_REJECT, .reject_with = MVR_6_NO_ROUTE)));
     } else if (c->mode == 2) {
-        for (int i = 0; i < N_MOBILE_IF; i++) NOP(ipt_append(t, "XRAY_MARK", &SPEC(.out_if = MOBILE_IF[i], .target = MVT_DROP)));
-        NOP(ipt_append(t, "XRAY_MARK", &SPEC(.target = MVT_RETURN)));
-    } else NOP(ipt_append(t, "XRAY_MARK", &SPEC(.target = MVT_DROP)));
-    NOP(ipt_append(t, "OUTPUT", &SPEC(.target = MVT_JUMP, .jump_chain = "XRAY_MARK")));
+        for (int i = 0; i < N_MOBILE_IF; i++) NOP(ipt_append(t, V6_BLOCK_CHAIN, &SPEC(.out_if = MOBILE_IF[i], .target = MVT_REJECT, .reject_with = MVR_6_NO_ROUTE)));
+        NOP(ipt_append(t, V6_BLOCK_CHAIN, &SPEC(.target = MVT_RETURN)));
+    } else NOP(ipt_append(t, V6_BLOCK_CHAIN, &SPEC(.target = MVT_REJECT, .reject_with = MVR_6_NO_ROUTE)));
+    while (ipt_delete(t, "OUTPUT", &V6_BLOCK_HOOK) == 0) {}
+    NOP(ipt_insert(t, "OUTPUT", 1, &V6_BLOCK_HOOK));
 }
 
 static ipt_tx *begin(int fam, const char *table)
@@ -513,8 +575,39 @@ static void upstream_rules(int fam, int k, bool add)
     }
 }
 
+/* Proxied hotspot clients are marked by "anything that did not come in through the tun" (HOTSPOT_PREROUTING).
+ * That also catches the upstream interface, where the replies of the flows that were NOT marked arrive: a
+ * client's direct connection to a LAN address or to the upstream's own subnet. Sent into the tun, nothing
+ * there expects them, so the client's LAN / intranet access broke the moment its tethering was proxied. The
+ * current upstream interface is therefore RETURNed first; it changes with the network, so this runs on every
+ * interface event, ahead of the prefix rules below. */
+static char g_hs_up_if[IFNAMSIZ];            /* the interface HOTSPOT_PREROUTING's RETURN rule names, "" = none */
+
+static void hs_upstream_rule(const char *ifn)
+{
+    if (!g_up_tether) return;
+    bool want = ifn && ifn[0] && strcmp(ifn, TUN_NAME) != 0 && if_nametoindex(ifn) != 0;
+    if (want ? !strcmp(ifn, g_hs_up_if) : !g_hs_up_if[0]) return;     /* nothing to move */
+    bool installed = false;
+    for (int k = 0; k < 2; k++) {
+        int fam = k ? AF_INET6 : AF_INET;
+        if (k && !g_up_v6) continue;
+        ipt_tx *t = begin(fam, "mangle");
+        if (!t) continue;
+        if (g_hs_up_if[0])
+            while (ipt_delete(t, "HOTSPOT_PREROUTING", &SPEC(.in_if = g_hs_up_if, .target = MVT_RETURN)) == 0) {}
+        if (want && ipt_check(t, "PREROUTING", &SPEC(.target = MVT_JUMP, .jump_chain = "HOTSPOT_PREROUTING")) == 0) {
+            NOP(ipt_insert(t, "HOTSPOT_PREROUTING", 1, &SPEC(.in_if = ifn, .target = MVT_RETURN)));
+            installed = true;
+        }
+        commit(t, "hotspot upstream bypass");
+    }
+    snprintf(g_hs_up_if, sizeof g_hs_up_if, "%s", installed ? ifn : "");
+}
+
 static void upstream_apply_locked(const char *ifn, bool force)
 {
+    hs_upstream_rule(ifn);
     for (int k = 0; k < 2; k++) {
         int fam = k ? AF_INET6 : AF_INET;
         if (k && !g_up_v6) continue;
@@ -549,6 +642,7 @@ static void upstream_bypass_clear(void)
 {
     pthread_mutex_lock(&g_up_mu);
     g_up_on = false;
+    g_hs_up_if[0] = 0;                     /* HOTSPOT_PREROUTING is gone by now, with its RETURN rule */
     for (int k = 0; k < 2; k++) {
         int fam = k ? AF_INET6 : AF_INET;
         if (g_up_tun) upstream_rules(fam, k, false);
@@ -766,6 +860,8 @@ static int apply_bpf_rules(const cfg_t *c, const char *token)
     ipt_tx *t = begin(AF_INET, "filter");
     if (t) {
         hide_rules(t, true);
+        g_expose_port = expose_socks_port();
+        if (g_expose_port) expose_hide_rules(t, g_expose_port, true);   /* the LAN SOCKS5 port too */
         pthread_mutex_lock(&g_allow_mu);
         g_allowed_uid = -1;
         proxy_allow_locked(t, self_app_uid(1));
@@ -805,7 +901,7 @@ static int apply_tproxy_rules(const cfg_t *c, int tp_port)
     const char *skip6[32]; int n6 = 0;
     for (int i = 0; i < c->n6; i++) if (strcmp(c->skip6[i], "::ffff:0:0/96")) skip6[n6++] = c->skip6[i];
 
-    enable_forward(c->ipv6);
+    enable_forward(c->ipv6, c->tether);
     tp_policy p = {
         .ipv6 = c->ipv6, .tether = c->tether, .mode = c->mode,
         .bypass = bifs, .n_bypass = nbi,
@@ -819,6 +915,8 @@ static int apply_tproxy_rules(const cfg_t *c, int tp_port)
     ipt_tx *t = begin(AF_INET, "filter");
     if (t) {
         hide_rules(t, true);
+        g_expose_port = expose_socks_port();
+        if (g_expose_port) expose_hide_rules(t, g_expose_port, true);   /* the LAN SOCKS5 port too */
         pthread_mutex_lock(&g_allow_mu);
         g_allowed_uid = -1;
         proxy_allow_locked(t, self_app_uid(1));
@@ -860,7 +958,7 @@ static int apply_engine_rules(void)
 
     setup_ula(&c);
 
-    enable_forward(c.ipv6);
+    enable_forward(c.ipv6, c.tether);
     if (configure_tun_iface() < 0) return 1;
     sync_exclude_apps();              /* before XRAY_MARK is attached to OUTPUT */
     loosen_rp_filter();
@@ -893,6 +991,7 @@ static int apply_engine_rules(void)
         forward_rules(t, true);
         /* hide the proxy ports from ordinary apps (uid >= HIDE_UID_LO) */
         hide_rules(t, true);
+        if (g_expose_port) expose_hide_rules(t, g_expose_port, true);   /* the LAN SOCKS5 port too: closed on this phone */
         /* the app's own uid is let through to the proxy: must sit above the REJECT */
         pthread_mutex_lock(&g_allow_mu);
         g_allowed_uid = -1;                    /* the clear below / a fresh chain dropped any old rule */
@@ -944,6 +1043,7 @@ static int apply_engine_rules(void)
         }
         if ((t = begin(AF_INET6, "filter"))) {
             forward_rules(t, true);
+            if (g_expose_port) expose_hide_rules(t, g_expose_port, true);
             NOP(ipt_new_chain(t, TUN_BLOCK_CHAIN));
             while (ipt_delete(t, "OUTPUT", &TUN_BLOCK_HOOK) == 0) {}
             NOP(ipt_insert(t, "OUTPUT", 1, &TUN_BLOCK_HOOK));
@@ -954,23 +1054,30 @@ static int apply_engine_rules(void)
     } else {
         /* Block IPv6 (modes 1/2 let the non-proxied interfaces keep their own) */
         if (c.mode != 1 && c.mode != 2) ip_rule(AF_INET6, FR_ACT_UNREACHABLE, 1010, -1, NULL, NULL, NULL, -1, 0, true, PROXY_MARK);
-        if ((t = begin(AF_INET6, "mangle"))) {
-            build_v6_block(t, &c);
-            NOP(ipt_new_chain(t, "HOTSPOT_PREROUTING"));
-            /* Only hotspot clients are dropped. Everything arriving from the cellular side (RA, NDP, the IPv6-only IMS/SIP
-             * bearer, replies) must pass or the radio loses IMS ("no service") - see issue #37. */
-            for (int i = 0; i < 4; i++) NOP(ipt_append(t, "HOTSPOT_PREROUTING", &SPEC(.in_if = MOBILE_IF[i], .target = MVT_RETURN)));
-            NOP(ipt_append(t, "HOTSPOT_PREROUTING", &SPEC(.in_if = "lo", .target = MVT_RETURN)));
-            NOP(ipt_append(t, "HOTSPOT_PREROUTING", &SPEC(.target = MVT_DROP)));
-            NOP(ipt_insert(t, "PREROUTING", 1, &SPEC(.target = MVT_JUMP, .jump_chain = "HOTSPOT_PREROUTING")));
-            commit(t, "v6 mangle");
-        }
         if ((t = begin(AF_INET6, "filter"))) {
             forward_rules(t, true);
-            NOP(ipt_new_chain(t, "HOTSPOT_FORWARD"));
-            NOP(ipt_append(t, "HOTSPOT_FORWARD", &SPEC(.target = MVT_REJECT, .reject_with = MVR_6_NO_ROUTE)));
-            NOP(ipt_insert(t, "FORWARD", 1, &SPEC(.target = MVT_JUMP, .jump_chain = "HOTSPOT_FORWARD")));
+            build_v6_block(t, &c);
+            if (c.tether) {
+                /* Proxied clients must not reach the network over IPv6. Refused with "no route" - which the client
+                 * now does receive, the phone's ICMPv6 is no longer dropped - so it falls back to IPv4 at once. */
+                NOP(ipt_new_chain(t, "HOTSPOT_FORWARD"));
+                NOP(ipt_append(t, "HOTSPOT_FORWARD", &SPEC(.target = MVT_REJECT, .reject_with = MVR_6_NO_ROUTE)));
+                ipt_spec j = SPEC(.target = MVT_JUMP, .jump_chain = "HOTSPOT_FORWARD");
+                while (ipt_delete(t, "FORWARD", &j) == 0) {}
+                NOP(ipt_insert(t, "FORWARD", 1, &j));
+            } else {
+                /* Clients that are not proxied keep the IPv6 Android's tethering gives them, as with the engine off. */
+                drop_chain(t, "FORWARD", "HOTSPOT_FORWARD");
+            }
             commit(t, "v6 filter");
+        }
+        /* Builds before this one dropped every inbound IPv6 that was not from the cellular side in mangle/PREROUTING
+         * (a hotspot client's DNS to the phone's IPv6 address included) and the phone's own in mangle/OUTPUT. Both
+         * are gone; this also cleans up after an older build that was killed before it could remove them. */
+        if ((t = begin(AF_INET6, "mangle"))) {
+            drop_chain(t, "PREROUTING", "HOTSPOT_PREROUTING");
+            drop_chain(t, "OUTPUT", "XRAY_MARK");
+            commit(t, "v6 mangle (ipv6 off)");
         }
     }
     return 0;
@@ -1083,7 +1190,7 @@ static void drop_chain(ipt_tx *t, const char *hook, const char *chain)
     NOP(ipt_flush_chain(t, chain)); NOP(ipt_delete_chain(t, chain));
 }
 
-/* the jump carries `-o xraytun0`, so drop_chain()'s plain-jump spec would not find it */
+/* the jump carries `-o dummy1`, so drop_chain()'s plain-jump spec would not find it */
 static void drop_tun_block(ipt_tx *t)
 {
     while (ipt_delete(t, "OUTPUT", &TUN_BLOCK_HOOK) == 0) {}
@@ -1093,6 +1200,7 @@ static void drop_tun_block(ipt_tx *t)
 void clear_routing_rules(void)
 {
     ipt_tx *t;
+    int expose = g_expose_port;            /* the port the OUTPUT hide rules were installed for (reset below) */
     bpf_stop();
     tproxy_clear();
     tether_guard(false);
@@ -1118,6 +1226,7 @@ void clear_routing_rules(void)
         proxy_allow_locked(t, -1);             /* the app's ACCEPT, with the uid it was installed for */
         pthread_mutex_unlock(&g_allow_mu);
         hide_rules(t, false);
+        if (expose) expose_hide_rules(t, expose, false);
         forward_rules(t, false);
         drop_tun_block(t);
         commit(t, "v4 filter clear");
@@ -1142,7 +1251,9 @@ void clear_routing_rules(void)
     }
     rule_del(AF_INET6, 1010, true); rule_del(AF_INET6, 5025, true); rule_del(AF_INET6, 5026, true); rule_del(AF_INET6, 5030, true); rule_del(AF_INET6, 5031, true);
     if ((t = ipt_tx_begin(AF_INET6, "filter"))) {
+        if (expose) expose_hide_rules(t, expose, false);
         forward_rules(t, false);
+        drop_chain(t, "OUTPUT", V6_BLOCK_CHAIN);   /* IPv6 disabled: the phone's own block (not present while IPv6 is on) */
         drop_chain(t, "FORWARD", "HOTSPOT_FORWARD");
         drop_tun_block(t);
         commit(t, "v6 filter clear");
@@ -1152,5 +1263,5 @@ void clear_routing_rules(void)
     NOP(nl_route_flush_table(AF_INET, 100)); NOP(nl_route_flush_table(AF_INET6, 100));
     NOP(link_set_up(TUN_NAME, false));
     upstream_bypass_clear();             /* after every chain that jumps to it is gone */
-    traffic_remove();                    /* Traffic Monitor counters hang off xraytun0 */
+    traffic_remove();                    /* Traffic Monitor counters hang off dummy1 */
 }

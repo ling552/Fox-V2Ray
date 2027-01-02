@@ -1148,7 +1148,7 @@
                     <button type="button" role="tab" class="traffic-subtab" id="traffic-subtab-ip" aria-selected="false" aria-controls="traffic-pane-ip" onclick="switchTrafficSub('ip')" data-i18n="traffic_ip_stat_devices">Devices</button>
                 </div>
 
-                <!-- sub-tab 1: everything crossing xraytun0, once per second -->
+                <!-- sub-tab 1: everything crossing the tun, once per second -->
                 <div class="traffic-pane active" id="traffic-pane-tun" role="tabpanel">
                     <div class="latency-toolbar">
                         <div class="latency-toolbar-left">
@@ -1375,7 +1375,8 @@ extras  uri, name, exclude</pre>
     </div>
     <div id="edit-node-modal" class="modal-overlay" style="display: none;">
         <div class="modal-window">
-            <header class="modal-header">
+            <!-- with-save-bar: the bottom bar is this modal's one save action; the header keeps back + title -->
+            <header class="modal-header with-save-bar">
                 <button class="modal-icon-btn" onclick="closeEditNodeModal()">←</button>
                 <h2 id="modal-edit-title-text" data-i18n="modal_edit_title">Config settings</h2>
                 <button class="modal-icon-btn check-btn" onclick="saveEditedNode()">✓</button>
@@ -2148,7 +2149,7 @@ extras  uri, name, exclude</pre>
     <!-- Edit Subscription Modal -->
     <div id="edit-sub-modal" class="modal-overlay" style="display: none;">
         <div class="modal-window">
-            <header class="modal-header">
+            <header class="modal-header with-save-bar">
                 <button class="modal-icon-btn" onclick="closeEditSubModal()">←</button>
                 <h2 data-i18n="modal_edit_sub_title">Edit Subscription</h2>
                 <button class="modal-icon-btn check-btn" onclick="saveEditedSubscription()">✓</button>
