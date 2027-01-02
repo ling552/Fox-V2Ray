@@ -904,6 +904,9 @@ function applyActiveConfig(options = {}) {
         rawUri = node.rawUri;
     }
 
+    // An auto chain whose measurements pick other candidates: hopList (the list, the
+    // home page) takes them before the config is built from the same hops.
+    if (rawUri && rawUri.startsWith('chain://') && chainAutoCommit(true)) renderProfiles();
     const res = resolveXrayConfigChecked(rawUri);
     if (!res.ok) {
         showToast(t('toast_config_invalid', { reason: res.error }), 'error');
@@ -1466,10 +1469,10 @@ async function rerollSocksLoopbackUi() {
     applyActiveConfig({ force: true, onlyIfRunning: true });
 }
 
-function changeRunMode(mode) {
+async function changeRunMode(mode) {
     const k = window.ksu;
     if (!k || typeof k.setMode !== 'function') return;
-    if (!confirm(t('runmode_switch_confirm'))) {
+    if (!(await showConfirm(t('runmode_switch_confirm')))) {
         const sel = document.getElementById('set-runmode');
         if (sel) sel.value = MV_NONROOT ? 'nonroot' : 'root';
         return;
@@ -1580,6 +1583,9 @@ function updateStatusDisplay(done) {
         if (errno !== 0) extReconcile();       // a session whose engine is gone is dropped
         badge.className = `status-badge ${errno === 0 ? 'active' : 'inactive'}`;
         if (window.NekoLayout) window.NekoLayout.onStatus();
+        // The delay timer of an auto chain runs exactly while the engine runs it.
+        _chainEngineOn = errno === 0;
+        chainAutoSync();
         // Tell the APK host, which shows the "proxy active" notification with the node name.
         try {
             if (window.ksu && typeof window.ksu.syncStatus === 'function') {
@@ -2657,7 +2663,7 @@ function _resolveXrayConfig(rawUri) {
         }
     }
     if (rawUri && rawUri.startsWith('chain://')) {
-        config_json = convert_chain_hops_to_xray_json(parseChainHops(rawUri), genSettings, MV_NONROOT);
+        config_json = convert_chain_hops_to_xray_json(chainEffectiveHops(rawUri), genSettings, MV_NONROOT);
     } else {
         config_json = convert_uri_to_xray_json(rawUri, genSettings, MV_NONROOT);
     }
@@ -4830,56 +4836,150 @@ function closeImportAddMenu() {
 }
 
 // Proxy Chain Modal
+//
+// A chain is layers ("hops") of candidates: every layer holds up to CHAIN_MAX_CANDS
+// nodes, one of them in use. The editor is the diagram of the path the traffic takes -
+// this device, the layers, the internet - with a curved arrow from the node in use of
+// one layer to the node in use of the next. In "fixed" mode the user picks the node in
+// use (tap a candidate, or drag the head or the tail of an arrow onto one); in "auto"
+// mode the app picks by measured delay (chainAuto*, below) and nothing can be dragged.
+//
+// Editor state, entry hop first: _chainHops = [{ cands: [uri, ...], active }] and
+// _chainMode = 'fixed' | 'auto'. A candidate is a node URI (what the chain URI stores).
+// A candidate whose node was deleted or edited since keeps working - the chain carries
+// its own copy - and is shown by protocol and server.
 
-function _getAllNodeOptions() {
-    const options = [];
-    Object.keys(profiles).forEach(category => {
-        const nodes = profiles[category]?.nodes;
-        if (!nodes || nodes.length === 0) return;
-        nodes.forEach(node => {
-            // Chain nodes cannot be used as hops inside another chain
-            if (node.protocol === 'chain') return;
-            options.push({
-                value: `${category}:${node.id}`,
-                label: `[${category}] ${node.name || node.address} — ${(node.protocol || '').toUpperCase()}`
-            });
-        });
-    });
-    return options;
-}
+let _chainHops = [];
+let _chainMode = 'fixed';
 
-// Hop picker state: one "category:id" key per hop (entry hop first, exit hop last);
-// '' = not chosen yet. The rows are rebuilt from this array by _renderChainHops().
-let _chainHopKeys = [];
-
-function _findNodeByKey(key) {
-    if (!key) return null;
+// The node a candidate was taken from, or null when it is gone or has changed.
+function _findNodeByRawUri(rawUri) {
+    if (!rawUri) return null;
     for (const cat of Object.keys(profiles)) {
-        const node = profiles[cat]?.nodes?.find(n => `${cat}:${n.id}` === key);
+        const node = profiles[cat]?.nodes?.find(n => n.rawUri === rawUri && n.protocol !== 'chain');
         if (node) return node;
     }
     return null;
 }
 
-function _findKeyByRawUri(rawUri) {
-    if (!rawUri) return '';
-    for (const cat of Object.keys(profiles)) {
-        const node = profiles[cat]?.nodes?.find(n => n.rawUri === rawUri && n.protocol !== 'chain');
-        if (node) return `${cat}:${node.id}`;
+// Short protocol label for a chip: the long names do not fit three chips in a row.
+function _chainProtoShort(proto) {
+    proto = String(proto || '').toLowerCase();
+    const short = { shadowsocks: 'SS', socks5: 'SOCKS', hysteria: 'HY', hysteria2: 'HY2', wireguard: 'WG' };
+    return short[proto] || proto.toUpperCase();
+}
+
+// What a candidate is called and shown as: { node, name, proto, addr }.
+function _chainCandInfo(uri) {
+    uri = String(uri || '');
+    const node = _findNodeByRawUri(uri);
+    const proto = node ? String(node.protocol || '') : uri.split('://')[0];
+    let addr = '';
+    if (node) {
+        if (node.address) addr = bracketIPv6(String(node.address)) + (node.port ? ':' + node.port : '');
+    } else {
+        try {
+            const u = new URL(uri.replace(/^[a-z0-9-]+:\/\//i, 'https://'));
+            if (u.hostname) addr = bracketIPv6(unwrapIPv6(u.hostname)) + (u.port ? ':' + u.port : '');
+        } catch (e) { addr = ''; }
     }
-    return '';
+    const name = node ? (node.name || node.address || proto) : (proto + (addr ? ' · ' + addr : ''));
+    return { node, name, proto: _chainProtoShort(proto), addr };
+}
+
+// The path the traffic takes in the editor: in auto mode the measurements choose
+// the node of every multi-candidate layer, so the arrows follow chainEffectiveHops()
+// rather than the stored choice. Recomputed by _renderChainHops().
+let _chainEff = [];
+
+function _chainIsActive(hopIndex, candIndex) {
+    const hop = _chainHops[hopIndex];
+    if (!hop) return false;
+    if (_chainMode === 'auto' && _chainEff.length === _chainHops.length) return hop.cands[candIndex] === _chainEff[hopIndex];
+    return hop.active === candIndex;
+}
+
+// The chain URI of the editor as it stands (not saved). Measurements are keyed by the
+// candidate set of the chain (chainAutoKey), so the editor and the saved chain share them.
+function _chainEditorUri(mode) {
+    const hops = _chainHops.map(h => h.cands[h.active] || h.cands[0] || '');
+    return buildChainUri(hops, _chainHops.map(h => h.cands), mode);
+}
+
+// Measured delay of a candidate of a multi-candidate layer (chainAutoProbe), or null.
+function _chainEditorMs(hopIndex, candIndex) {
+    const hop = _chainHops[hopIndex];
+    const uri = hop && hop.cands[candIndex];
+    if (!uri || hop.cands.length < 2 || !window._chainAuto) return null;
+    const r = window._chainAuto.get(chainAutoKey(_chainEditorUri('auto'), hopIndex, uri));
+    return r ? r.ms : null;
+}
+
+function _chainChipEl(hopIndex, candIndex) {
+    const hop = _chainHops[hopIndex];
+    const uri = hop.cands[candIndex] || '';
+    const active = !!uri && _chainIsActive(hopIndex, candIndex);
+    const locked = _chainMode === 'auto';
+    const chip = document.createElement('div');
+    chip.className = 'chain-chip' + (active ? ' active' : '') + (uri ? '' : ' empty') + (locked ? ' locked' : '');
+    chip.dataset.hop = hopIndex;
+    chip.dataset.cand = candIndex;
+    chip.setAttribute('role', 'button');
+    chip.tabIndex = uri && !locked ? 0 : -1;
+    chip.setAttribute('aria-pressed', active ? 'true' : 'false');
+    if (uri) {
+        const info = _chainCandInfo(uri);
+        const proto = document.createElement('span');
+        proto.className = 'chain-chip-proto';
+        proto.textContent = info.proto || '?';
+        const name = document.createElement('span');
+        name.className = 'chain-chip-name';
+        name.textContent = info.name;
+        name.title = info.name + (info.addr ? '\n' + info.addr : '');
+        chip.append(proto, name);
+        const ms = _chainEditorMs(hopIndex, candIndex);
+        if (ms !== null) {
+            const d = document.createElement('span');
+            d.className = 'chain-chip-ms' + (ms > 0 ? '' : ' dead');
+            d.textContent = ms > 0 ? ms + 'ms' : t('chain_dead_short');
+            d.title = t(ms > 0 ? 'chain_ms_title' : 'chain_dead_title');
+            chip.appendChild(d);
+        }
+        if (hop.cands.length > 1) {
+            const x = document.createElement('button');
+            x.type = 'button';
+            x.className = 'chain-chip-x';
+            x.textContent = '×';
+            x.title = t('chain_remove_cand');
+            x.setAttribute('aria-label', t('chain_remove_cand'));
+            x.addEventListener('click', e => { e.stopPropagation(); removeChainCand(hopIndex, candIndex); });
+            chip.appendChild(x);
+        }
+    } else {
+        const ph = document.createElement('span');
+        ph.className = 'chain-chip-name';
+        ph.textContent = t('chain_select_node');
+        chip.appendChild(ph);
+    }
+    // Auto mode only forbids choosing: an empty layer can still be filled.
+    chip.addEventListener('click', () => {
+        if (!uri) { openChainPicker(hopIndex); return; }
+        if (locked) return;
+        if (hop.active !== candIndex) { hop.active = candIndex; _chainHopsChanged(); }
+    });
+    return chip;
 }
 
 function _renderChainHops() {
     const box = document.getElementById('chain-hop-list');
     if (!box) return;
-    box.innerHTML = '';
-    const opts = _getAllNodeOptions();
-    const n = _chainHopKeys.length;
-
-    _chainHopKeys.forEach((key, i) => {
+    _chainEff = _chainMode === 'auto' ? chainEffectiveHops(_chainEditorUri('auto')) : [];
+    box.replaceChildren();
+    const n = _chainHops.length;
+    _chainHops.forEach((hop, i) => {
         const field = document.createElement('div');
-        field.className = 'edit-item-field';
+        field.className = 'chain-hop';
+        field.dataset.hop = i;
 
         const head = document.createElement('div');
         head.className = 'chain-hop-head';
@@ -4900,66 +5000,260 @@ function _renderChainHops() {
         }
         field.appendChild(head);
 
-        const sel = document.createElement('select');
-        const ph = document.createElement('option');
-        ph.value = '';
-        ph.textContent = t('chain_select_node');
-        sel.appendChild(ph);
-        opts.forEach(o => {
-            const opt = document.createElement('option');
-            opt.value = o.value;
-            opt.textContent = o.label;
-            sel.appendChild(opt);
-        });
-        sel.value = key;
-        if (sel.value !== key) { sel.value = ''; _chainHopKeys[i] = ''; }
-        sel.addEventListener('change', () => { _chainHopKeys[i] = sel.value; });
-        field.appendChild(sel);
-        box.appendChild(field);
-
-        if (i < n - 1) {
-            const arrow = document.createElement('div');
-            arrow.className = 'chain-arrow';
-            arrow.textContent = '↓';
-            box.appendChild(arrow);
+        // The candidates of the layer, one row; a layer without any shows one empty slot.
+        const row = document.createElement('div');
+        row.className = 'chain-cands';
+        for (let c = 0; c < Math.max(1, hop.cands.length); c++) row.appendChild(_chainChipEl(i, c));
+        if (hop.cands.length < CHAIN_MAX_CANDS) {
+            const add = document.createElement('button');
+            add.type = 'button';
+            add.className = 'chain-chip-add';
+            add.textContent = '+ ' + t('btn_chain_add_cand');
+            add.addEventListener('click', () => openChainPicker(i));
+            row.appendChild(add);
         }
+        field.appendChild(row);
+        box.appendChild(field);
     });
+    const addHop = document.getElementById('chain-add-hop');
+    if (addHop) addHop.style.display = n < CHAIN_MAX_HOPS ? '' : 'none';
+    _chainRenderMode();
+    _chainDrawArrows();
+}
 
-    // [+] adds one more hop after the last one (it becomes the new exit hop)
-    if (n < CHAIN_MAX_HOPS) {
-        const add = document.createElement('button');
-        add.type = 'button';
-        add.className = 'chain-add-hop';
-        add.textContent = t('btn_add_hop');
-        add.addEventListener('click', addChainHop);
-        box.appendChild(add);
-    }
+// Every change of the editor state comes through here: chips, mode row, arrows.
+function _chainHopsChanged() {
+    _renderChainHops();
 }
 
 function addChainHop() {
-    if (_chainHopKeys.length >= CHAIN_MAX_HOPS) return;
-    _chainHopKeys.push('');
-    _renderChainHops();
+    if (_chainHops.length >= CHAIN_MAX_HOPS) return;
+    _chainHops.push({ cands: [], active: 0 });
+    _chainHopsChanged();
+    openChainPicker(_chainHops.length - 1);     // the new layer is empty: pick its node
 }
 
 function removeChainHop(index) {
-    if (_chainHopKeys.length <= CHAIN_MIN_HOPS) return;
-    _chainHopKeys.splice(index, 1);
-    _renderChainHops();
+    if (_chainHops.length <= CHAIN_MIN_HOPS) return;
+    _chainHops.splice(index, 1);
+    _chainHopsChanged();
+}
+
+function removeChainCand(hopIndex, candIndex) {
+    const hop = _chainHops[hopIndex];
+    if (!hop || hop.cands.length <= 1) return;
+    hop.cands.splice(candIndex, 1);
+    if (hop.active >= hop.cands.length) hop.active = hop.cands.length - 1;
+    else if (hop.active > candIndex) hop.active--;
+    _chainHopsChanged();
+}
+
+// The fixed / auto switch, under the chain name: only once a layer has two or more
+// candidates. Auto comes with the hint and a button to measure right away.
+function _chainRenderMode() {
+    const multi = _chainHops.some(h => h.cands.length >= 2);
+    if (!multi) _chainMode = 'fixed';
+    const row = document.getElementById('chain-mode-row');
+    const hint = document.getElementById('chain-mode-hint');
+    if (row) row.style.display = multi ? '' : 'none';
+    if (hint) {
+        hint.style.display = multi ? '' : 'none';
+        hint.textContent = t(_chainMode === 'auto' ? 'chain_hint_auto' : 'chain_hint_fixed');
+    }
+    ['fixed', 'auto'].forEach(m => {
+        const b = document.getElementById('chain-mode-' + m);
+        if (b) {
+            b.classList.toggle('on', _chainMode === m);
+            b.setAttribute('aria-checked', _chainMode === m ? 'true' : 'false');
+        }
+    });
+    const test = document.getElementById('chain-test-btn');
+    if (test) test.style.display = _chainMode === 'auto' ? '' : 'none';
+}
+
+function setChainMode(mode) {
+    _chainMode = mode === 'auto' ? 'auto' : 'fixed';
+    _chainHopsChanged();
+}
+
+// Measures the candidates of the editor (auto mode) and shows the numbers on the chips.
+async function chainEditorTest() {
+    const btn = document.getElementById('chain-test-btn');
+    if (btn) btn.disabled = true;
+    try {
+        await chainAutoProbe(_chainEditorUri('auto'));
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+    _chainHopsChanged();
+}
+
+// ---- Node picker -------------------------------------------------------------------------
+// The groups (categories) come first, each one line; a tap expands its nodes. The
+// picker picks for one layer (_chainPickerHop) and offers what that layer may still
+// take: no chains, no policy groups, nothing it already holds.
+let _chainPickerHop = -1;              // the layer the picker picks for; -1 = closed
+let _chainPickerQuery = '';
+const _chainPickerOpen = new Set();    // the expanded groups (category names)
+
+function openChainPicker(hopIndex) {
+    if (!_chainHops[hopIndex]) return;
+    _chainPickerHop = hopIndex;
+    _chainPickerQuery = '';
+    _chainPickerOpen.clear();
+    const title = document.getElementById('chain-picker-title');
+    if (title) title.textContent = t('chain_picker_title', { n: hopIndex + 1 });
+    const q = document.getElementById('chain-picker-query');
+    if (q) {
+        q.value = '';
+        if (!q._chainBound) {
+            q._chainBound = true;
+            q.addEventListener('input', () => { _chainPickerQuery = q.value; _renderChainPicker(); });
+        }
+    }
+    _renderChainPicker();
+    const overlay = document.getElementById('chain-picker-overlay');
+    if (!overlay) return;
+    overlay.style.display = 'flex';
+    requestAnimationFrame(() => overlay.firstElementChild && overlay.firstElementChild.classList.add('show'));
+}
+
+function closeChainPicker() {
+    const overlay = document.getElementById('chain-picker-overlay');
+    if (overlay) {
+        overlay.style.display = 'none';
+        if (overlay.firstElementChild) overlay.firstElementChild.classList.remove('show');
+    }
+    _chainPickerHop = -1;
+}
+
+function _chainPickerGroups() {
+    const used = new Set((_chainHops[_chainPickerHop] || { cands: [] }).cands);
+    const groups = [];
+    Object.keys(profiles).forEach(cat => {
+        const nodes = (profiles[cat]?.nodes || []).filter(n =>
+            n.protocol !== 'chain' && !_isGroupNode(n) && n.rawUri && !used.has(n.rawUri));
+        if (nodes.length) groups.push({ cat, nodes });
+    });
+    return groups;
+}
+
+function _renderChainPicker() {
+    const list = document.getElementById('chain-picker-list');
+    if (!list) return;
+    const q = _chainPickerQuery.trim().toLowerCase();
+    list.replaceChildren();
+    let shown = 0;
+    _chainPickerGroups().forEach(g => {
+        // A search shows every group's matches, expanded.
+        const nodes = q ? g.nodes.filter(n =>
+            [n.name, n.address, n.protocol].some(v => String(v || '').toLowerCase().includes(q))) : g.nodes;
+        if (!nodes.length) return;
+        shown++;
+        const open = !!q || _chainPickerOpen.has(g.cat);
+        const head = document.createElement('div');
+        head.className = 'chain-picker-group' + (open ? ' open' : '');
+        head.setAttribute('role', 'button');
+        head.tabIndex = 0;
+        head.setAttribute('aria-expanded', open ? 'true' : 'false');
+        const chev = document.createElement('span');
+        chev.className = 'chain-picker-chev';
+        chev.textContent = '▸';
+        const name = document.createElement('span');
+        name.className = 'chain-picker-gname';
+        name.textContent = g.cat;
+        const count = document.createElement('span');
+        count.className = 'chain-picker-count';
+        count.textContent = String(g.nodes.length);
+        head.append(chev, name, count);
+        const toggle = () => {
+            if (_chainPickerOpen.has(g.cat)) _chainPickerOpen.delete(g.cat);
+            else _chainPickerOpen.add(g.cat);
+            _renderChainPicker();
+        };
+        head.addEventListener('click', toggle);
+        head.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+        list.appendChild(head);
+        if (!open) return;
+        nodes.forEach(node => {
+            const r = _probeResults.get(_pingKey(g.cat, node.id));
+            const row = document.createElement('div');
+            row.className = 'chain-picker-node';
+            row.setAttribute('role', 'button');
+            row.tabIndex = 0;
+            const main = document.createElement('div');
+            main.className = 'chain-picker-ntext';
+            const nm = document.createElement('span');
+            nm.className = 'chain-picker-nname';
+            nm.textContent = node.name || node.address || node.id;
+            const sub = document.createElement('span');
+            sub.className = 'chain-picker-nsub';
+            sub.textContent = String(node.protocol || '').toUpperCase()
+                + (node.address ? ' · ' + bracketIPv6(String(node.address)) + (node.port ? ':' + node.port : '') : '');
+            main.append(nm, sub);
+            row.appendChild(main);
+            if (r && r.text) {
+                const p = document.createElement('span');
+                p.className = 'chain-picker-ping';
+                p.textContent = r.text;
+                if (r.color) p.style.color = r.color;
+                row.appendChild(p);
+            }
+            const pick = () => _chainPick(g.cat, node.id);
+            row.addEventListener('click', pick);
+            row.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+            list.appendChild(row);
+        });
+    });
+    if (!shown) {
+        const empty = document.createElement('div');
+        empty.className = 'chain-picker-empty';
+        empty.textContent = t(q ? 'chain_picker_nomatch' : 'chain_picker_empty');
+        list.appendChild(empty);
+    }
+}
+
+// A node not yet in the layer is added after its candidates; it becomes the node in
+// use only when it is the layer's first one, an added alternative never displaces the
+// user's choice.
+function _chainPick(cat, nodeId) {
+    const hopIndex = _chainPickerHop;
+    const hop = _chainHops[hopIndex];
+    const node = profiles[cat]?.nodes?.find(n => n.id === nodeId);
+    if (!hop || !node) return;
+    if (!hop.cands.includes(node.rawUri)) {
+        if (hop.cands.length >= CHAIN_MAX_CANDS) return;
+        hop.cands.push(node.rawUri);
+        if (hop.cands.length === 1) hop.active = 0;
+    }
+    closeChainPicker();
+    _chainHopsChanged();
+}
+
+// ---- Open / close / save --------------------------------------------------------------------
+
+function _chainSetTitle(key) {
+    const h = document.getElementById('proxy-chain-title');
+    if (!h) return;
+    h.setAttribute('data-i18n', key);
+    h.textContent = t(key);
 }
 
 function openProxyChainModal() {
-    _chainHopKeys = new Array(CHAIN_MIN_HOPS).fill('');
-    _renderChainHops();
+    _chainHops = new Array(CHAIN_MIN_HOPS).fill(0).map(() => ({ cands: [], active: 0 }));
+    _chainMode = 'fixed';
     document.getElementById('chain-name').value = '';
     const modal = document.getElementById('proxy-chain-modal');
     delete modal.dataset.editingId;
     delete modal.dataset.editingCat;
+    _chainSetTitle('modal_proxy_chain_title');
     applyI18n();
     modal.style.display = 'block';
+    _chainHopsChanged();
 }
 
 function closeProxyChainModal() {
+    closeChainPicker();
     const modal = document.getElementById('proxy-chain-modal');
     modal.style.display = 'none';
     delete modal.dataset.editingId;
@@ -4967,40 +5261,37 @@ function closeProxyChainModal() {
 }
 
 function saveProxyChain() {
-    const keys = _chainHopKeys.slice();
-
-    if (keys.length < CHAIN_MIN_HOPS || keys.some(k => !k)) {
+    if (_chainHops.length < CHAIN_MIN_HOPS || _chainHops.some(h => !h.cands.length)) {
         showToast(t('toast_chain_select_nodes'), 'error');
         return;
     }
-
-    const hopNodes = keys.map(_findNodeByKey);
-    if (hopNodes.some(n => !n)) return;
-
-    // Chain nodes cannot be used as hops inside another chain
-    if (hopNodes.some(n => n.protocol === 'chain')) {
+    const cands = _chainHops.map(h => h.cands);
+    const mode = (_chainMode === 'auto' && cands.some(c => c.length > 1)) ? 'auto' : 'fixed';
+    // hopList is the chain in use: in auto mode what the measurements pick right now.
+    const eff = mode === 'auto' ? chainEffectiveHops(_chainEditorUri('auto')) : [];
+    const hops = _chainHops.map((h, k) => eff[k] || h.cands[h.active] || h.cands[0]);
+    // A chain (or a policy group) cannot be used as a hop inside another chain.
+    if (hops.some(u => /^chain:\/\//i.test(u) || /^pgroup:\/\//i.test(u))) {
         showToast(t('toast_chain_no_chain_hop'), 'error');
         return;
     }
-
-    const exitNode = hopNodes[hopNodes.length - 1];
+    const chainUri = buildChainUri(hops, cands, mode);
+    const exitNode = _chainCandInfo(hops[hops.length - 1]).node || {};
     const chainName = document.getElementById('chain-name').value.trim()
-        || hopNodes.map(n => n.name || n.address).join(' → ');
-    const chainUri = buildChainUri(hopNodes.map(n => n.rawUri));
+        || hops.map(h => _chainCandInfo(h).name).join(' → ');
 
-    // Store chain as a synthetic node in Manual category
+    // Store chains as synthetic nodes in the Manual category.
     if (!profiles['Manual']) profiles['Manual'] = { url: null, nodes: [] };
-
-    // If editing an existing chain node, update it in-place
-    const editingId = document.getElementById('proxy-chain-modal').dataset.editingId;
-    const editingCat = document.getElementById('proxy-chain-modal').dataset.editingCat;
+    const modal = document.getElementById('proxy-chain-modal');
+    const editingId = modal.dataset.editingId;
+    const editingCat = modal.dataset.editingCat;
 
     const chainEntry = {
         id: editingId || _hashNodeId({ rawUri: chainUri }, new Set((profiles['Manual'].nodes || []).map(n => n.id))),
         name: chainName,
         protocol: 'chain',
-        address: exitNode.address,
-        port: exitNode.port,
+        address: exitNode.address || '',     // exit hop, display only
+        port: exitNode.port || '',
         uuid: '',
         security: '',
         rawUri: chainUri
@@ -5012,9 +5303,7 @@ function saveProxyChain() {
             _syncRouteNodeName(profiles[editingCat], idx, chainEntry);
             profiles[editingCat].nodes[idx] = chainEntry;
             // Regenerate config if this chain is active
-            if (activeConfig === `${editingCat}:${editingId}`) {
-                applyActiveConfig();
-            }
+            if (activeConfig === `${editingCat}:${editingId}`) applyActiveConfig();
         }
     } else {
         profiles['Manual'].nodes.push(chainEntry);
@@ -5025,27 +5314,299 @@ function saveProxyChain() {
     renderProfiles();
     showToast(t('toast_chain_saved'), 'success');
     autoFetchFlags(editingId && editingCat ? editingCat : 'Manual');
+    // A running auto chain starts measuring right away.
+    chainAutoSync();
 }
 
 function openProxyChainEditModal(event, category, id) {
-    event.stopPropagation();
+    if (event && event.stopPropagation) event.stopPropagation();
     closeAllMenus();
     const node = profiles[category]?.nodes?.find(n => n.id === id);
     if (!node || node.protocol !== 'chain') return;
 
-    // Pre-fill the modal with the existing hops (any number, at least 2 rows)
+    const hops = parseChainHops(node.rawUri);
+    const cands = parseChainCands(node.rawUri);
+    _chainHops = hops.map((h, i) => {
+        const list = (cands[i] && cands[i].length ? cands[i] : [h]).slice();
+        return { cands: list, active: Math.max(0, list.indexOf(h)) };
+    });
+    while (_chainHops.length < CHAIN_MIN_HOPS) _chainHops.push({ cands: [], active: 0 });
+    _chainMode = parseChainMode(node.rawUri);
+
     document.getElementById('chain-name').value = node.name || '';
-    _chainHopKeys = parseChainHops(node.rawUri).map(_findKeyByRawUri);
-    while (_chainHopKeys.length < CHAIN_MIN_HOPS) _chainHopKeys.push('');
-    _renderChainHops();
-
-    // Store editing context on the modal element
-    document.getElementById('proxy-chain-modal').dataset.editingId = id;
-    document.getElementById('proxy-chain-modal').dataset.editingCat = category;
-
+    const modal = document.getElementById('proxy-chain-modal');
+    modal.dataset.editingId = id;
+    modal.dataset.editingCat = category;
+    _chainSetTitle('modal_edit_chain_title');
     applyI18n();
-    document.getElementById('proxy-chain-modal').style.display = 'block';
+    modal.style.display = 'block';
+    _chainHopsChanged();
 }
+
+// ---- The arrows ----------------------------------------------------------------------------
+// One SVG over the diagram. Arrow k runs from the node in use of layer k to the node
+// in use of layer k + 1; k = -1 starts at this device, k = n - 1 ends at the internet.
+// Every arrow is a cubic curve with vertical tangents: it leaves and arrives straight
+// and bends in between, with a slight bow when both ends are in one column so a
+// straight path never reads as a rule drawn over the diagram.
+//
+// Fixed mode: the head (the pointing end) and the tail are handles. Dropping a head on
+// a candidate of the layer it points to makes that candidate the one in use there;
+// dropping a tail on a candidate of the layer it starts from does the same for that
+// layer - the head of the arrow in front follows, the path stays one line. From the
+// third layer on a tail is locked to the head of the arrow in front (the path can only
+// be continued there, not re-plugged), so only heads move. In auto mode nothing drags.
+const CHAIN_ARROW_HEAD_ID = 'chain-arrow-head';
+const CHAIN_SVG_NS = 'http://www.w3.org/2000/svg';
+
+function _chainActiveChip(hopIndex) {
+    return document.querySelector(`#chain-hop-list .chain-hop[data-hop="${hopIndex}"] .chain-chip.active:not(.empty)`);
+}
+
+// The arrows of the diagram with their ends: which elements, which end drags.
+function _chainArrowList() {
+    const n = _chainHops.length;
+    const out = [];
+    for (let k = -1; k < n; k++) {
+        out.push({
+            k,
+            fromEl: k < 0 ? document.getElementById('chain-client') : _chainActiveChip(k),
+            toEl: k === n - 1 ? document.getElementById('chain-internet') : _chainActiveChip(k + 1),
+            headDrag: k < n - 1,               // the internet end is fixed
+            tailDrag: k >= 0 && k <= 1         // layers 1 and 2; the third and later are locked
+        });
+    }
+    return out;
+}
+
+function _chainPoint(el, edge) {
+    const d = document.getElementById('chain-diagram').getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    return { x: r.left - d.left + r.width / 2, y: (edge === 'bottom' ? r.bottom : r.top) - d.top };
+}
+
+function _chainCurve(a, b, bow) {
+    const dy = Math.max(22, (b.y - a.y) * 0.5);
+    return `M ${a.x} ${a.y} C ${a.x + bow} ${a.y + dy}, ${b.x + bow} ${b.y - dy}, ${b.x} ${b.y}`;
+}
+
+function _chainSvg(tag, attrs) {
+    const el = document.createElementNS(CHAIN_SVG_NS, tag);
+    Object.keys(attrs).forEach(k => el.setAttribute(k, attrs[k]));
+    return el;
+}
+
+function _chainHandle(k, end, pt, draggable) {
+    const g = _chainSvg('g', { class: 'chain-handle' + (draggable ? '' : ' fixed'), transform: `translate(${pt.x} ${pt.y})` });
+    g.dataset.k = k;
+    g.dataset.end = end;
+    g.appendChild(_chainSvg('circle', { class: 'chain-handle-hit', r: 16 }));
+    g.appendChild(_chainSvg('circle', { class: 'chain-handle-dot', r: 4.5 }));
+    if (draggable) g.addEventListener('pointerdown', e => _chainDragStart(e, k, end));
+    return g;
+}
+
+let _chainArrowsRaf = 0;
+function _chainDrawArrows() {
+    if (_chainArrowsRaf) return;
+    _chainArrowsRaf = requestAnimationFrame(() => {
+        _chainArrowsRaf = 0;
+        _chainArrowsPaint();
+    });
+}
+
+function _chainArrowsPaint() {
+    const svg = document.getElementById('chain-arrows');
+    const modal = document.getElementById('proxy-chain-modal');
+    const d = document.getElementById('chain-diagram');
+    if (!svg || !modal || !d || modal.style.display === 'none') return;
+    svg.setAttribute('viewBox', `0 0 ${d.clientWidth} ${d.clientHeight}`);
+    svg.replaceChildren(_chainSvg('defs', {}));
+    const marker = _chainSvg('marker', {
+        id: CHAIN_ARROW_HEAD_ID, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 10, markerHeight: 10,
+        orient: 'auto', markerUnits: 'userSpaceOnUse'
+    });
+    marker.appendChild(_chainSvg('path', { class: 'chain-arrow-head', d: 'M0,0 L10,5 L0,10 z' }));
+    svg.firstChild.appendChild(marker);
+    const locked = _chainMode !== 'fixed';
+    _chainArrowList().forEach(ar => {
+        if (!ar.fromEl || !ar.toEl) return;
+        const a = _chainPoint(ar.fromEl, 'bottom');
+        const b = _chainPoint(ar.toEl, 'top');
+        const bow = Math.abs(b.x - a.x) < 12 ? (ar.k % 2 ? -14 : 14) : 0;
+        const g = _chainSvg('g', { class: 'chain-arrow' });
+        g.dataset.k = ar.k;
+        g.appendChild(_chainSvg('path', { class: 'chain-arrow-path', d: _chainCurve(a, b, bow), 'marker-end': `url(#${CHAIN_ARROW_HEAD_ID})` }));
+        if (!locked) {
+            g.appendChild(_chainHandle(ar.k, 'tail', a, ar.tailDrag));
+            g.appendChild(_chainHandle(ar.k, 'head', b, ar.headDrag));
+        }
+        svg.appendChild(g);
+    });
+}
+
+window.addEventListener('resize', _chainDrawArrows);
+
+let _chainDrag = null;     // { k, end, targetHop, fixed: point of the other end }
+
+function _chainDragStart(e, k, end) {
+    if (_chainMode !== 'fixed' || _chainDrag) return;
+    const g = e.currentTarget;
+    const path = g.parentElement.querySelector('.chain-arrow-path');
+    if (!path) return;
+    const n = _chainHops.length;
+    const ar = _chainArrowList().find(a => a.k === k);
+    if (!ar || !ar.fromEl || !ar.toEl) return;
+    const a = _chainPoint(ar.fromEl, 'bottom');
+    const b = _chainPoint(ar.toEl, 'top');
+    _chainDrag = { k, end, path, targetHop: end === 'head' ? k + 1 : k, fixed: end === 'head' ? a : b };
+    g.classList.add('dragging');
+    path.classList.add('dragging');
+    try { g.setPointerCapture(e.pointerId); } catch (err) { /* capture is a nicety */ }
+    g.addEventListener('pointermove', _chainDragMove);
+    g.addEventListener('pointerup', _chainDragEnd);
+    g.addEventListener('pointercancel', _chainDragEnd);
+    e.preventDefault();
+}
+
+function _chainDragPos(e) {
+    const d = document.getElementById('chain-diagram').getBoundingClientRect();
+    return { x: e.clientX - d.left, y: e.clientY - d.top };
+}
+
+// The candidate under the pointer when it is one the dragged end may land on.
+function _chainDropTarget(e, targetHop) {
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const chip = el && el.closest ? el.closest('.chain-chip') : null;
+    return (chip && !chip.classList.contains('empty') && Number(chip.dataset.hop) === targetHop) ? chip : null;
+}
+
+function _chainDragMove(e) {
+    const dr = _chainDrag;
+    if (!dr) return;
+    const pt = _chainDragPos(e);
+    dr.path.setAttribute('d', dr.end === 'head'
+        ? _chainCurve(dr.fixed, pt, 0)
+        : _chainCurve(pt, dr.fixed, 0));
+    const chip = _chainDropTarget(e, dr.targetHop);
+    document.querySelectorAll('.chain-chip.drop').forEach(c => { if (c !== chip) c.classList.remove('drop'); });
+    if (chip) chip.classList.add('drop');
+}
+
+function _chainDragEnd(e) {
+    const dr = _chainDrag;
+    if (!dr) return;
+    _chainDrag = null;
+    const g = e.currentTarget;
+    g.removeEventListener('pointermove', _chainDragMove);
+    g.removeEventListener('pointerup', _chainDragEnd);
+    g.removeEventListener('pointercancel', _chainDragEnd);
+    try { g.releasePointerCapture(e.pointerId); } catch (err) { /* already gone */ }
+    document.querySelectorAll('.chain-chip.drop').forEach(c => c.classList.remove('drop'));
+    const chip = _chainDropTarget(e, dr.targetHop);
+    if (chip) {
+        const hop = _chainHops[dr.targetHop];
+        const cand = Number(chip.dataset.cand);
+        if (hop && hop.active !== cand) {
+            hop.active = cand;
+            _chainHopsChanged();            // re-paints every arrow: the path follows
+            return;
+        }
+    }
+    _chainDrawArrows();                     // dropped nowhere useful: back where it was
+}
+
+// ---- Auto switching by delay ----------------------------------------------------------------
+// window._chainAuto holds the measurements chainEffectiveHops() reads (helper.js). A
+// round probes every candidate of every multi-candidate layer in its place: the chain
+// as it is in use, with that candidate at that layer, timed end to end by the node
+// list's real-delay probe (a throwaway xray with an observatory). Numbers are keyed by
+// the candidate set of the chain (chainAutoKey): an edited chain starts afresh, and a
+// test made in the editor carries over to the saved chain.
+window._chainAuto = window._chainAuto || new Map();
+const CHAIN_AUTO_INTERVAL_MS = 5 * 60 * 1000;
+const CHAIN_AUTO_START_MS = 1500;     // after a connect, before the first round
+const CHAIN_AUTO_CONCURRENCY = 3;
+let _chainAutoTimer = null;
+let _chainAutoBusy = false;
+let _chainEngineOn = false;           // the engine state the status display last saw
+
+async function chainAutoProbe(uri) {
+    const hops = parseChainHops(uri);
+    const cands = parseChainCands(uri);
+    const jobs = [];
+    cands.forEach((list, i) => { if (i < hops.length && list.length > 1) list.forEach(u => jobs.push({ i, u })); });
+    if (!hops.length || !jobs.length) return false;
+    const base = chainEffectiveHops(uri);      // the chain in use; candidates are tried in their place
+    const wasBusy = _chainAutoBusy;
+    _chainAutoBusy = true;
+    try {
+        await parallelWithLimit(jobs, CHAIN_AUTO_CONCURRENCY, async job => {
+            const variant = base.slice();
+            variant[job.i] = job.u;
+            let ms = -1;
+            const res = resolveXrayConfigChecked(buildChainUri(variant));
+            if (res.ok) {
+                try { ms = await _probeRealDelay(res.config, false); } catch (e) { ms = -1; }
+            }
+            window._chainAuto.set(chainAutoKey(uri, job.i, job.u), { ms, at: Date.now() });
+        });
+    } finally {
+        _chainAutoBusy = wasBusy;
+    }
+    return true;
+}
+
+function _activeChainNode() {
+    if (!activeConfig) return null;
+    const [category, id] = activeConfig.split(':');
+    const node = profiles[category]?.nodes?.find(n => n.id === id);
+    return node && node.protocol === 'chain' ? node : null;
+}
+
+// Writes the chain in use back into the active chain node when the measurements pick
+// another candidate somewhere: hopList - what the config, the list and the home page
+// show - follows. Resolves true when something changed. `quiet`: no toast / re-render
+// (the caller is about to generate the config and render anyway).
+function chainAutoCommit(quiet) {
+    const node = _activeChainNode();
+    if (!node || parseChainMode(node.rawUri) !== 'auto') return false;
+    const hops = parseChainHops(node.rawUri);
+    const eff = chainEffectiveHops(node.rawUri);
+    if (!eff.length || eff.length !== hops.length || eff.join('\n') === hops.join('\n')) return false;
+    node.rawUri = buildChainUri(eff, parseChainCands(node.rawUri), 'auto');
+    const exit = _findNodeByRawUri(eff[eff.length - 1]);
+    if (exit) { node.address = exit.address; node.port = exit.port; }
+    saveProfiles();
+    if (!quiet) {
+        renderProfiles();
+        showToast(t('toast_chain_auto_switched', { name: node.name || '' }), 'info');
+    }
+    return true;
+}
+
+// Keeps the delay timer running exactly while the engine runs an auto chain: one round
+// when it starts (CHAIN_AUTO_START_MS, or `delay`), then every CHAIN_AUTO_INTERVAL_MS.
+// Called from the status display (engine state), after a connect and after a save.
+function chainAutoSync(delay) {
+    const node = _activeChainNode();
+    const want = _chainEngineOn && !!node && parseChainMode(node.rawUri) === 'auto';
+    if (!want) {
+        if (_chainAutoTimer) { clearTimeout(_chainAutoTimer); _chainAutoTimer = null; }
+        return;
+    }
+    if (_chainAutoTimer) return;                // already armed for the engine
+    const round = async () => {
+        _chainAutoTimer = null;
+        const n = _activeChainNode();
+        if (!n || parseChainMode(n.rawUri) !== 'auto' || !_chainEngineOn) return;
+        await chainAutoProbe(n.rawUri);
+        if (chainAutoCommit(false) && _chainEngineOn) applyActiveConfig();
+        chainAutoSync(CHAIN_AUTO_INTERVAL_MS);
+    };
+    _chainAutoTimer = setTimeout(round, typeof delay === 'number' ? delay : CHAIN_AUTO_START_MS);
+}
+
 
 // Shared by clipboard / file import. Accepts what the paste box accepts:
 //   - a subscription link (single http/https URL) -> fetched like a pasted one
@@ -7325,18 +7886,13 @@ function persistRoutingRules() {
 // included (a deliberate reset, unlike a preset import which keeps locked
 // rules). domainStrategy is a separate setting and is left alone.
 async function resetRoutingRulesToDefault() {
-    // The preset picker lives in the confirm dialog only for this question.
+    // The preset picker lives in the confirm card only for this question.
     const select = document.createElement('select');
     select.id = 'reset-rules-preset';
-    select.style.cssText = 'width:100%; margin-top:14px; padding:10px 14px; font:inherit; font-size:14px;'
-        + 'color:var(--md-on-surface); background:var(--md-surface-3); border:1px solid var(--md-outline); border-radius:var(--md-shape-md);';
     [['auto', t('dns_preset_auto')], ['global', t('dns_preset_global')], ['china', t('dns_preset_chinese')],
      ['russia', t('dns_preset_russian')], ['iran', t('dns_preset_iranian')]]
         .forEach(([value, label]) => select.add(new Option(label, value)));
-    const answer = showConfirm(t('confirm_reset_rules'));
-    document.getElementById('confirm-modal-message').after(select);
-    const ok = await answer;
-    select.remove();
+    const ok = await showConfirm(t('confirm_reset_rules'), { content: select });
     if (!ok) return;
     advSettings.routingRules = buildRoutingPreset(select.value);
     renderRoutingRules();
@@ -7490,112 +8046,90 @@ function exportRoutingRulesToClipboard() {
     });
 }
 
-// Promise-based confirm dialog backed by a DOM modal — KSU webui does not
-// support window.confirm()/window.alert(). Usage: if (await showConfirm(msg)) { ... }
-function showConfirm(message, options = {}) {
+// The one confirm card of the app - the node-switch window ("Confirm card" in
+// style.css). A small card near the bottom: no page dim, outside tap / Back /
+// Esc means cancel. Resolves 'ok' | 'neutral' | 'cancel'.
+//   okText / cancelText / neutralText   button labels (neutralText = a three-way question)
+//   content     Element shown under the question (a prompt's fields, a picker)
+//   validate    () => error string; while it returns one the card stays open
+//   onOpen      card => {}, once the card is shown (focus an input)
+// The KSU webui has no window.confirm() / window.prompt(); this replaces both.
+let _confirmGen = 0;
+function _confirmCard(message, options = {}) {
     return new Promise(resolve => {
-        const overlay = document.getElementById('confirm-modal-overlay');
-        const okBtn = document.getElementById('confirm-modal-ok');
-        const cancelBtn = document.getElementById('confirm-modal-cancel');
-        if (!overlay || !okBtn || !cancelBtn) {
-            // Fallback should the modal markup ever be missing.
-            resolve(true);
+        const overlay = document.getElementById('mv-confirm-overlay');
+        const card = document.getElementById('mv-confirm-card');
+        const msgEl = document.getElementById('mv-confirm-message');
+        const contentEl = document.getElementById('mv-confirm-content');
+        const actions = document.getElementById('mv-confirm-actions');
+        const okBtn = document.getElementById('mv-confirm-ok');
+        const neutralBtn = document.getElementById('mv-confirm-neutral');
+        const cancelBtn = document.getElementById('mv-confirm-cancel');
+        if (!overlay || !card || !msgEl || !contentEl || !actions || !okBtn || !neutralBtn || !cancelBtn) {
+            // Should the markup ever be missing, nothing is answered affirmatively.
+            resolve('cancel');
             return;
         }
-
-        document.getElementById('confirm-modal-message').textContent = message;
+        // A question asked while the previous card is still fading out must not be
+        // hidden by that card's delayed cleanup: only the newest generation cleans up.
+        const gen = ++_confirmGen;
+        msgEl.textContent = message || '';
+        msgEl.style.display = message ? '' : 'none';
+        contentEl.replaceChildren();
+        if (options.content) contentEl.appendChild(options.content);
+        const three = !!options.neutralText;
+        actions.classList.toggle('choice', three);
         okBtn.textContent = options.okText || t('confirm_ok');
         cancelBtn.textContent = options.cancelText || t('confirm_cancel');
+        neutralBtn.textContent = options.neutralText || '';
+        neutralBtn.style.display = three ? '' : 'none';
         overlay.style.display = 'flex';
-
-        const cleanup = (result) => {
-            overlay.style.display = 'none';
-            okBtn.onclick = null;
-            cancelBtn.onclick = null;
-            resolve(result);
-        };
-        okBtn.onclick = () => cleanup(true);
-        cancelBtn.onclick = () => cleanup(false);
-    });
-}
-
-// Three-way variant of showConfirm: resolves to 'ok', 'neutral' or 'cancel'.
-function showChoice(message, { okText, neutralText, cancelText }) {
-    return new Promise(resolve => {
-        const overlay = document.getElementById('confirm-modal-overlay');
-        const okBtn = document.getElementById('confirm-modal-ok');
-        const neutralBtn = document.getElementById('confirm-modal-neutral');
-        const cancelBtn = document.getElementById('confirm-modal-cancel');
-        if (!overlay || !okBtn || !neutralBtn || !cancelBtn) {
-            resolve('ok');
-            return;
-        }
-        document.getElementById('confirm-modal-message').textContent = message;
-        okBtn.textContent = okText;
-        neutralBtn.textContent = neutralText;
-        cancelBtn.textContent = cancelText;
-        neutralBtn.style.display = '';
-        const actions = okBtn.parentElement;
-        if (actions) actions.classList.add('choice');
-        overlay.style.display = 'flex';
-        const cleanup = (result) => {
-            overlay.style.display = 'none';
-            neutralBtn.style.display = 'none';
-            if (actions) actions.classList.remove('choice');
-            okBtn.onclick = neutralBtn.onclick = cancelBtn.onclick = null;
-            resolve(result);
-        };
-        okBtn.onclick = () => cleanup('ok');
-        neutralBtn.onclick = () => cleanup('neutral');
-        cancelBtn.onclick = () => cleanup('cancel');
-    });
-}
-
-// Compact yes/no for in-list actions (node selection). The full-screen modal
-// stays for decisions that need reading room; this one is a small card near the
-// bottom: no page dim, no blur, outside tap or Esc means cancel.
-function showMiniConfirm(message, options = {}) {
-    return new Promise(resolve => {
-        const catcher = document.createElement('div');
-        catcher.className = 'mini-confirm-catcher';
-        const card = document.createElement('div');
-        card.className = 'mini-confirm-card';
-        card.setAttribute('role', 'alertdialog');
-        const msg = document.createElement('p');
-        msg.className = 'mini-confirm-msg';
-        msg.textContent = message;
-        const row = document.createElement('div');
-        row.className = 'mini-confirm-actions';
-        const cancelBtn = document.createElement('button');
-        cancelBtn.type = 'button';
-        cancelBtn.className = 'btn btn-confirm-cancel';
-        cancelBtn.textContent = options.cancelText || t('confirm_cancel');
-        const okBtn = document.createElement('button');
-        okBtn.type = 'button';
-        okBtn.className = 'btn btn-confirm-ok';
-        okBtn.textContent = options.okText || t('confirm_ok');
-        row.appendChild(cancelBtn);
-        row.appendChild(okBtn);
-        card.appendChild(msg);
-        card.appendChild(row);
-        document.body.appendChild(catcher);
-        document.body.appendChild(card);
-        requestAnimationFrame(() => card.classList.add('show'));
+        requestAnimationFrame(() => { if (gen === _confirmGen) card.classList.add('show'); });
+        if (options.onOpen) options.onOpen(card);
         let settled = false;
         const done = result => {
             if (settled) return;
             settled = true;
             document.removeEventListener('keydown', onKey);
+            okBtn.onclick = neutralBtn.onclick = cancelBtn.onclick = overlay.onclick = null;
             card.classList.remove('show');
-            setTimeout(() => { card.remove(); catcher.remove(); }, 150);
+            setTimeout(() => {
+                if (gen !== _confirmGen) return;
+                overlay.style.display = 'none';       // backnav sees the close and drops its entry
+                contentEl.replaceChildren();
+            }, 150);
             resolve(result);
         };
-        const onKey = e => { if (e.key === 'Escape') done(false); };
+        const onKey = e => { if (e.key === 'Escape') done('cancel'); };
         document.addEventListener('keydown', onKey);
-        okBtn.onclick = () => done(true);
-        cancelBtn.onclick = () => done(false);
-        catcher.onclick = () => done(false);
+        okBtn.onclick = () => {
+            if (options.validate) {
+                const err = options.validate();
+                if (err) return;
+            }
+            done('ok');
+        };
+        neutralBtn.onclick = () => done('neutral');
+        cancelBtn.onclick = () => done('cancel');
+        overlay.onclick = e => { if (e.target === overlay) done('cancel'); };
     });
+}
+
+// Promise-based confirm. Usage: if (await showConfirm(msg)) { ... }
+// options: as _confirmCard (okText, cancelText, content = an Element under the question).
+async function showConfirm(message, options = {}) {
+    return (await _confirmCard(message, options)) === 'ok';
+}
+
+// Three-way variant of showConfirm: resolves 'ok', 'neutral' or 'cancel'.
+function showChoice(message, { okText, neutralText, cancelText }) {
+    return _confirmCard(message, { okText, neutralText, cancelText });
+}
+
+// Compact yes/no for in-list actions (node selection) - the name the node list
+// knows; every confirm is this card now.
+function showMiniConfirm(message, options = {}) {
+    return showConfirm(message, options);
 }
 
 function showToast(message, type = 'success') {
@@ -9621,36 +10155,49 @@ function _tmonSyncLimitAll() {
     b.textContent = v ? t('traffic_limit_all_on', { limit: fmtTrafficBytes(v) }) : t('traffic_limit_all');
 }
 
-// Asks for a data limit. Resolves with bytes (0 = remove the limit) or null when cancelled.
-// The KSU webui has no window.prompt(), so this is a small modal like showConfirm's.
+// Asks for a data limit. Resolves with bytes (0 = remove the limit) or null when
+// cancelled. The fields go into the confirm card under the question.
 function promptTrafficLimit(title, currentBytes) {
-    return new Promise(resolve => {
-        const overlay = document.getElementById('traffic-limit-overlay');
-        const num = document.getElementById('traffic-limit-value');
-        const unit = document.getElementById('traffic-limit-unit');
-        const ok = document.getElementById('traffic-limit-ok');
-        const cancel = document.getElementById('traffic-limit-cancel');
-        const err = document.getElementById('traffic-limit-error');
-        if (!overlay || !num || !unit || !ok || !cancel) { resolve(null); return; }
-        document.getElementById('traffic-limit-title').textContent = title;
-        const GB = 1024 * 1024 * 1024, MB = 1024 * 1024;
-        if (currentBytes >= GB && currentBytes % (GB / 10) === 0) { unit.value = String(GB); num.value = String(currentBytes / GB); }
-        else if (currentBytes > 0) { unit.value = String(MB); num.value = String(Math.max(1, Math.round(currentBytes / MB))); }
-        else { unit.value = String(GB); num.value = ''; }
-        err.textContent = '';
-        overlay.style.display = 'flex';
-        const done = (v) => { overlay.style.display = 'none'; ok.onclick = cancel.onclick = null; resolve(v); };
-        cancel.onclick = () => done(null);
-        ok.onclick = () => {
+    const GB = 1024 * 1024 * 1024, MB = 1024 * 1024;
+    const num = document.createElement('input');
+    num.type = 'text';
+    num.inputMode = 'decimal';
+    num.autocomplete = 'off';
+    num.className = 'traffic-limit-input';
+    const unit = document.createElement('select');
+    unit.className = 'traffic-limit-input';
+    unit.add(new Option('MB', String(MB)));
+    unit.add(new Option('GB', String(GB)));
+    if (currentBytes >= GB && currentBytes % (GB / 10) === 0) { unit.value = String(GB); num.value = String(currentBytes / GB); }
+    else if (currentBytes > 0) { unit.value = String(MB); num.value = String(Math.max(1, Math.round(currentBytes / MB))); }
+    else { unit.value = String(GB); num.value = ''; }
+    const err = document.createElement('small');
+    err.className = 'traffic-limit-error';
+    const fields = document.createElement('div');
+    fields.className = 'traffic-limit-fields';
+    fields.append(num, unit);
+    const hint = document.createElement('small');
+    hint.className = 'ip-hunter-hint';
+    hint.textContent = t('traffic_limit_hint');
+    const content = document.createElement('div');
+    content.append(fields, hint, err);
+    let bytes = 0;
+    return _confirmCard(title, {
+        content,
+        onOpen: () => setTimeout(() => num.focus(), 160),
+        validate: () => {
+            err.textContent = '';
             const raw = num.value.trim().replace(',', '.');
-            if (raw === '') { done(0); return; }
+            if (raw === '') { bytes = 0; return ''; }
             const n = Number(raw);
-            const bytes = Math.round(n * Number(unit.value));
-            if (!Number.isFinite(n) || n < 0 || bytes > 1e15) { err.textContent = t('traffic_limit_invalid'); return; }
-            done(bytes);
-        };
-        num.focus();
-    });
+            bytes = Math.round(n * Number(unit.value));
+            if (!Number.isFinite(n) || n < 0 || bytes > 1e15) {
+                err.textContent = t('traffic_limit_invalid');
+                return err.textContent;
+            }
+            return '';
+        }
+    }).then(r => (r === 'ok' ? bytes : null));
 }
 
 function resetTrafficCounters() {

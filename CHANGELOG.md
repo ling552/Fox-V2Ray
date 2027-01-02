@@ -1,3 +1,44 @@
+# Fox V2Ray v7.1.3 Release Notes
+
+A test build on top of v7.1.2. Only the third number moves, and `update.json` still points at v7.1.0 — a
+pre-release is not offered through the update channel.
+
+## One window for every question
+
+Every confirmation now asks in the window the node list uses to switch a node: a small card near the
+bottom, no page dim, outside tap / Back / Esc means cancel. Deleting a node, a subscription, a rule or a
+host entry, resetting the traffic or routing settings (with its preset picker), the traffic-limit prompt
+(with its fields), the three-way "apply / discard / stay" on a tab change and the root / non-root switch
+(a native `confirm()` until now) all use this card, and it sits above the modals that open it. The card,
+the proxy-chain node picker, the permission dialog of an external app, the update notes and the loading
+box share one surface recipe (`.mv-float`): the colour comes from the theme (seed, day / night), the
+transparency and the blur from the glass settings, instead of hard-coded blacks and blues.
+
+## Proxy chains: candidates per layer, fixed or auto, the path drawn
+
+- **Candidates.** Every layer (hop) of a chain can hold up to three nodes: "新增" after the layer's
+  selectors adds one, at three the button goes away, and every layer can. The chain URI carries them
+  (`cands=<urlencode(JSON array of arrays, aligned with hopList)>`); the chain in use stays `hopList` —
+  what the config, the API, older versions and the home page see.
+- **Node picker.** Tapping a selector opens a floating card that lists the groups (subscriptions, Manual)
+  first; a tap expands a group's nodes (name, protocol, server, and the delay the node list measured). A
+  search filters across all groups. Chains and policy groups are not offered, nor a node the layer already
+  holds. The card follows the theme: colour, transparency, blur.
+- **Fixed or auto.** Under the chain name, once a layer has two or more candidates: **Fixed** — the node
+  in use is yours; **Auto** — the app picks, by the delay measured *through the chain*.
+- **The path.** The editor is the diagram of the traffic's path: this device, the layers, the internet,
+  with a curved arrow from the node in use of one layer to the node in use of the next. In fixed mode tap
+  a candidate, or drag the head or the tail of an arrow onto one, to switch — the arrow in front follows,
+  the path stays one line. From the third layer on, a tail stays where the arrow in front points: only
+  heads move there. In auto mode nothing drags; the arrows show the measured path.
+- **Auto.** One round probes every candidate of every multi-candidate layer in its place — the chain as
+  it is in use, with that candidate at that layer — end to end, with the node list's real-delay probe (a
+  throwaway xray with an observatory). A layer switches when its node in use is dead, or the best
+  candidate is at least 20% faster. A round runs shortly after an auto chain is connected and then every
+  five minutes while the engine runs it; "立即测速" measures right away from the editor. A switch is written
+  back into `hopList`, the list and the home page (`CHAIN: VLESS → VMESS`, as before) follow, and a
+  running engine is reloaded with the new chain. Each candidate's number shows on its chip.
+
 # Fox V2Ray v7.1.2 Release Notes
 
 A test build on top of v7.1.1. Only the third number moves, and `update.json` still points at v7.1.0 — a

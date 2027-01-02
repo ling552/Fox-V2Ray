@@ -250,8 +250,10 @@
         if (!list) return;
         var cat = activeTab();
         var nodes = nodesOf(cat);
+        // A chain's line follows the hops in use, which an auto chain changes by itself.
         var sig = cat + '\u0003' + (cat === DIRECT ? 'direct' : nodes.map(function (n) {
-            return n.id + '\u0004' + (n.name || '') + '\u0004' + (n.protocol || '') + '\u0004' + (n.loc || '');
+            return n.id + '\u0004' + (n.name || '') + '\u0004' + (n.protocol || '') + '\u0004' + (n.loc || '')
+                + (n.protocol === 'chain' ? '\u0004' + protoLabel(n) : '');
         }).join('\u0005'));
         if (!force && sig === S.listSig) { paintSelection(); applyFilter(); return; }
         S.listSig = sig;

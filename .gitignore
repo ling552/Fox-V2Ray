@@ -28,3 +28,6 @@ MV2R_KEYSTORE.env
 /native/curl/.build/
 .toolchain/
 native/.build-busybox/
+
+# ZCode's own plan files (local)
+/.zcode/

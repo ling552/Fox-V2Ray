@@ -30,8 +30,8 @@
         'geo-download-modal': 'geoCloseDownload'
     };
     var CLOSE_BTN = {
-        'confirm-modal-overlay': 'confirm-modal-cancel',
-        'traffic-limit-overlay': 'traffic-limit-cancel',
+        'mv-confirm-overlay': 'mv-confirm-cancel',        // every confirm / prompt: Back = cancel
+        'chain-picker-overlay': 'chain-picker-cancel',    // node picker of the proxy-chain editor
         'update-modal-overlay': 'update-modal-x',
         'test-log-overlay': 'test-log-x',
         'ext-modal-overlay': 'ext-modal-cancel',          // Back = Deny

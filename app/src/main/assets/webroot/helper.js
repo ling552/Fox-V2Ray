@@ -550,14 +550,32 @@ const NONROOT_PORT_OFFSET = 50000;
 // Proxy chain URI
 //
 //   chain://localhost/?hopList=<urlencode(JSON array of node URIs)>
+//             [&cands=<urlencode(JSON array of arrays, aligned with hopList)>]
+//             [&mode=auto]
 //   e.g. hopList = ["vless://...", "vmess://...", "socks://...", ...]
+//        cands  = [null, ["vmess://a", "ss://b", "socks://c"]]        (per hop, <= 3)
 //
 // hopList[0] is the entry hop (dialed directly from this device), the last item
-// is the exit hop; every hop is tunneled through the previous one. Any number of
-// hops >= 2 is allowed. The old 2-hop form (?hop1=...&hop2=...) is still read.
+// is the exit hop; every hop is tunneled through the previous one. hopList is
+// the chain in use: the config is built from it and it is what the home page,
+// the API and older versions see.
+//
+// A hop may have alternatives. cands[i] lists up to CHAIN_MAX_CANDS candidates for
+// hop i in display order, the one in use (hopList[i]) among them; a missing entry
+// or null means one candidate. mode=auto picks the candidate of every
+// multi-candidate hop by measured delay (chainEffectiveHops()); anything else is
+// "fixed": the user's choice. Readers that do not know the extra parameters ignore
+// them, so the URI is still a valid chain everywhere else.
+//
+// The old 2-hop form (?hop1=...&hop2=...) is still read.
 // ===========================================================================
 const CHAIN_MIN_HOPS = 2;
 const CHAIN_MAX_HOPS = 16;
+const CHAIN_MAX_CANDS = 3;
+
+function _chainQuery(uri) {
+    return new URL(String(uri || '').trim().replace(/^chain:\/\//i, 'https://')).searchParams;
+}
 
 // Returns the hop URIs of a chain:// URI as an array of trimmed strings
 // ([] when the string is not a chain URI or cannot be parsed).
@@ -565,7 +583,7 @@ function parseChainHops(uri) {
     uri = String(uri || '').trim();
     if (!/^chain:\/\//i.test(uri)) return [];
     try {
-        const q = new URL(uri.replace(/^chain:\/\//i, 'https://')).searchParams;
+        const q = _chainQuery(uri);
         const raw = q.get('hopList');
         if (raw !== null) {
             const arr = JSON.parse(raw);
@@ -578,8 +596,88 @@ function parseChainHops(uri) {
     }
 }
 
-function buildChainUri(hops) {
-    return 'chain://localhost/?hopList=' + encodeURIComponent(JSON.stringify(hops));
+// The candidates of every hop, aligned with parseChainHops(): cands[i] is an array of
+// 1..CHAIN_MAX_CANDS URIs in display order with the hop in use among them. A chain
+// without a readable `cands` parameter has one candidate per hop - its hopList.
+function parseChainCands(uri) {
+    const hops = parseChainHops(uri);
+    if (!hops.length) return [];
+    let extra = null;
+    try {
+        const raw = _chainQuery(uri).get('cands');
+        if (raw !== null) extra = JSON.parse(raw);
+    } catch (e) {
+        extra = null;
+    }
+    return hops.map((h, i) => {
+        const list = (Array.isArray(extra) && Array.isArray(extra[i]) ? extra[i] : [])
+            .map(x => String(x == null ? '' : x).trim())
+            .filter((u, k, a) => u && a.indexOf(u) === k)
+            .slice(0, CHAIN_MAX_CANDS);
+        if (list.includes(h)) return list;
+        return [h].concat(list).slice(0, CHAIN_MAX_CANDS);
+    });
+}
+
+// 'auto' when the chain picks the candidate of every multi-candidate hop by delay,
+// 'fixed' when the user does.
+function parseChainMode(uri) {
+    try {
+        return _chainQuery(uri).get('mode') === 'auto' ? 'auto' : 'fixed';
+    } catch (e) {
+        return 'fixed';
+    }
+}
+
+// hops: the chain in use. cands (optional): the candidates per hop as
+// parseChainCands() returns them; single-candidate hops are not written. mode
+// (optional): 'auto' | 'fixed'. The single-argument form is the plain chain URI.
+function buildChainUri(hops, cands, mode) {
+    let uri = 'chain://localhost/?hopList=' + encodeURIComponent(JSON.stringify(hops));
+    if (Array.isArray(cands) && cands.some(c => Array.isArray(c) && c.length > 1)) {
+        uri += '&cands=' + encodeURIComponent(JSON.stringify(
+            cands.map(c => (Array.isArray(c) && c.length > 1) ? c : null)));
+    }
+    if (mode === 'auto') uri += '&mode=auto';
+    return uri;
+}
+
+// Key of a measured candidate: main.js keeps the measurements in window._chainAuto
+// (Map key -> { ms }, ms >= 1, or -1 = did not answer). The key carries the whole
+// candidate set of the chain, not just its URI: hopList changes with every switch,
+// and the delay of a candidate depends on the hops in front of it.
+function chainAutoKey(uri, hopIndex, candUri) {
+    return parseChainCands(uri).map(c => c.join('\u0001')).join('\u0002')
+        + '\u0003' + hopIndex + '\u0003' + candUri;
+}
+
+// The hops a chain's config is built from: hopList itself, or - in 'auto' mode -
+// the best measured candidate of every multi-candidate hop. A hop without a
+// measurement keeps its hopList entry, so a chain that was never probed is exactly
+// its hopList.
+function chainEffectiveHops(uri) {
+    const hops = parseChainHops(uri);
+    if (!hops.length || parseChainMode(uri) !== 'auto' || !window._chainAuto) return hops;
+    const cands = parseChainCands(uri);
+    return hops.map((h, i) => {
+        const list = cands[i] || [h];
+        if (list.length < 2) return h;
+        const ms = u => {
+            const r = window._chainAuto.get(chainAutoKey(uri, i, u));
+            return r ? r.ms : null;
+        };
+        const cur = ms(h);
+        let best = null, bestMs = Infinity;
+        list.forEach(u => {
+            const m = ms(u);
+            if (m !== null && m > 0 && m < bestMs) { best = u; bestMs = m; }
+        });
+        if (!best || best === h) return h;
+        // Switch only on a clear win: the hop in use is dead, or the best candidate
+        // is at least 20% faster. A few ms of noise must not make the chain flip.
+        if (cur === -1 || (cur > 0 && bestMs <= cur * 0.8)) return best;
+        return h;
+    });
 }
 
 // True for a vless:// URI (or a chain:// with a vless hop) that has neither
@@ -591,7 +689,7 @@ function isPlainVlessUri(uri) {
     uri = String(uri || '').trim();
     try {
         if (/^chain:\/\//i.test(uri)) {
-            return parseChainHops(uri).some(hop => isPlainVlessUri(hop));
+            return chainEffectiveHops(uri).some(hop => isPlainVlessUri(hop));
         }
         if (!/^vless:\/\//i.test(uri)) return false;
         const q = new URL(normalizeUriIPv6Host(uri).replace(/^vless:\/\//i, 'https://')).searchParams;
@@ -607,7 +705,7 @@ function isPlainTrojanUri(uri) {
     uri = String(uri || '').trim();
     try {
         if (/^chain:\/\//i.test(uri)) {
-            return parseChainHops(uri).some(hop => isPlainTrojanUri(hop));
+            return chainEffectiveHops(uri).some(hop => isPlainTrojanUri(hop));
         }
         if (!/^trojan:\/\//i.test(uri)) return false;
         const q = new URL(normalizeUriIPv6Host(uri).replace(/^trojan:\/\//i, 'https://')).searchParams;
@@ -715,7 +813,7 @@ function convert_chain_uris_to_xray_json(hop1Uri, hop2Uri, optional_settings, is
 // Every dialerProxy is re-pointed at the new tags so several chains (or the active
 // chain) never collide. Returns null when the chain cannot be converted.
 function _chainTaggedOutbounds(rawUri, tag, hopTagFn, inner) {
-    const hops = parseChainHops(rawUri);
+    const hops = chainEffectiveHops(rawUri);
     const cfg = JSON.parse(convert_chain_hops_to_xray_json(hops, inner));
     if (cfg.error) return null;
     const n = hops.length;

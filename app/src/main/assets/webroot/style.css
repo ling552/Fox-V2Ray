@@ -935,40 +935,10 @@ textarea::placeholder { color: var(--md-outline); }
     transition: color .2s, background .2s;
 }
 
-/* ===== Confirm Modal ===== */
-.confirm-overlay {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.confirm-window {
-    width: min(340px, 88vw);
-    border-radius: var(--md-shape-xl);
-    overflow: hidden;
-}
-
-.confirm-body {
-    padding: 24px 20px 8px;
-}
-
-.confirm-body p {
-    margin: 0;
-    font-size: 14px;
-    line-height: 1.6;
-    color: var(--md-on-surface);
-    white-space: pre-line;
-}
-
-.confirm-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    padding: 16px 20px 20px;
-}
-
+/* ===== Confirm card buttons (the card itself is .mini-confirm-card) ===== */
 .btn-confirm-cancel,
-.btn-confirm-ok {
+.btn-confirm-ok,
+.btn-confirm-neutral {
     border: none;
     border-radius: var(--md-shape-full);
     padding: 9px 18px;
@@ -977,11 +947,13 @@ textarea::placeholder { color: var(--md-outline); }
     cursor: pointer;
     transition: filter .15s;
 }
-.btn-confirm-cancel {
+.btn-confirm-cancel,
+.btn-confirm-neutral {
     background: transparent;
     color: var(--md-on-surface-variant);
 }
-.btn-confirm-cancel:hover {
+.btn-confirm-cancel:hover,
+.btn-confirm-neutral:hover {
     background: rgba(var(--md-primary-rgb), 0.1);
 }
 .btn-confirm-ok {
@@ -990,6 +962,16 @@ textarea::placeholder { color: var(--md-outline); }
 }
 .btn-confirm-ok:hover {
     filter: brightness(1.08);
+}
+/* Three-way questions (apply / discard / stay): the positive answer is the
+   primary colour, red stays for the destructive ones. */
+.mini-confirm-actions.choice .btn-confirm-ok {
+    background: var(--md-primary);
+    color: var(--md-on-primary);
+}
+.mini-confirm-actions.choice .btn-confirm-neutral {
+    background: var(--md-error);
+    color: var(--md-on-error);
 }
 
 /* ===== Routing Settings Panel ===== */
@@ -1694,55 +1676,145 @@ textarea::placeholder { color: var(--md-outline); }
     color: var(--md-on-surface-variant);
     line-height: 1.6;
 }
+.chain-body { gap: 14px; }
 
-.chain-arrow {
-    text-align: center;
-    font-size: 22px;
-    color: var(--md-primary);
-    line-height: 1;
-    margin: -6px 0;
+/* Fixed / auto, under the chain name */
+.chain-mode-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.chain-mode-label { font-size: 12px; font-weight: 500; color: var(--md-on-surface-variant); }
+.chain-mode-seg {
+    display: inline-flex; gap: 2px; padding: 3px;
+    border: 1px solid var(--mv-glass-border, var(--md-outline-variant));
+    border-radius: 999px;
+    background: var(--md-surface-2);
 }
-
-.chain-internet-label {
-    text-align: center;
-    font-size: 14px;
-    font-weight: 500;
+.chain-mode-seg button {
+    border: none; background: transparent;
     color: var(--md-on-surface-variant);
-    padding: 8px;
+    padding: 6px 14px; border-radius: 999px;
+    font-size: 13px; font-weight: 600; line-height: 1.2;
+    cursor: pointer;
+}
+.chain-mode-seg button.on { background: var(--md-primary); color: var(--md-on-primary); }
+.chain-test-btn {
+    margin-left: auto;
+    border: 1px solid var(--md-primary); border-radius: 999px;
+    background: transparent; color: var(--md-primary);
+    padding: 5px 12px; font-size: 12.5px; font-weight: 600; line-height: 1.2;
+    cursor: pointer;
+}
+.chain-test-btn:disabled { opacity: .5; }
+.chain-mode-hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--md-on-surface-variant); }
+
+/* The diagram: this device, the layers, the internet, and the arrows over them. The
+   44px margins of the layers and the end points are the room the arrows run in. */
+.chain-diagram { position: relative; }
+.chain-arrows {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    overflow: visible; pointer-events: none; z-index: 3;
+}
+.chain-arrow-path {
+    fill: none; stroke: var(--md-primary); stroke-width: 2.4;
+    stroke-linecap: round; opacity: .92;
+    transition: d .12s ease;
+}
+.chain-arrow-path.dragging { stroke-dasharray: 7 5; opacity: .7; transition: none; }
+.chain-arrow-head { fill: var(--md-primary); }
+.chain-handle { pointer-events: all; cursor: grab; touch-action: none; }
+.chain-handle:active { cursor: grabbing; }
+.chain-handle.fixed { pointer-events: none; }
+.chain-handle.dragging { display: none; }
+.chain-handle-hit { fill: transparent; }
+.chain-handle-dot { fill: var(--md-surface); stroke: var(--md-primary); stroke-width: 2.5; }
+.chain-endpoint {
+    position: relative; z-index: 2;
+    display: flex; align-items: center; justify-content: center;
+    text-align: center; font-size: 14px; font-weight: 500;
+    color: var(--md-on-surface-variant); padding: 10px;
     border: 1px dashed var(--md-outline-variant);
     border-radius: var(--md-shape-sm);
 }
-
-.chain-hop-list {
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
-}
-
+.chain-endpoint-client { margin-bottom: 44px; }
+.chain-endpoint-inet { margin-top: 44px; }
+.chain-hop-list { display: flex; flex-direction: column; }
+.chain-hop { position: relative; z-index: 2; margin-bottom: 44px; }
+.chain-hop:last-child { margin-bottom: 0; }
 .chain-hop-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    margin-bottom: 6px;
 }
-
+.chain-hop-head label { font-size: 12px; font-weight: 500; color: var(--md-on-surface-variant); }
 .chain-hop-remove {
-    flex: none;
-    width: 28px;
-    height: 28px;
-    border: none;
-    border-radius: 50%;
+    flex: none; width: 28px; height: 28px;
+    border: none; border-radius: 50%;
     background: transparent;
     color: var(--md-on-surface-variant);
-    font-size: 20px;
-    line-height: 1;
+    font-size: 20px; line-height: 1; cursor: pointer;
+}
+.chain-hop-remove:active { background: var(--md-surface-2); }
+
+/* One layer: the candidates in a row, then "新增". A chip is two lines - protocol
+   and delay, then the name - so three fit on a phone with the name still readable. */
+.chain-cands { display: flex; gap: 8px; align-items: stretch; }
+.chain-chip {
+    flex: 1 1 0; min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "proto ms" "name x";
+    align-items: center;
+    column-gap: 6px; row-gap: 2px;
+    padding: 7px 8px; box-sizing: border-box;
+    border-radius: 14px;
+    border: 1.5px solid var(--md-outline-variant);
+    background: var(--md-surface-2);
+    color: var(--md-on-surface);
+    cursor: pointer;
+    transition: border-color .15s, background .15s, box-shadow .15s;
+}
+.chain-chip.empty { grid-template-areas: "proto proto" "name name"; border-style: dashed; color: var(--md-on-surface-variant); }
+.chain-chip.active {
+    border-color: var(--md-primary);
+    background: color-mix(in srgb, var(--md-primary) 12%, var(--md-surface-2));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--md-primary) 18%, transparent);
+}
+.chain-chip.locked { cursor: default; }
+.chain-chip.drop {
+    border-color: var(--md-primary);
+    background: color-mix(in srgb, var(--md-primary) 26%, var(--md-surface-2));
+}
+.chain-chip-proto {
+    grid-area: proto; min-width: 0; max-width: 100%;
+    justify-self: start;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 10px; font-weight: 700; letter-spacing: .3px; line-height: 1.3;
+    color: var(--md-primary);
+    padding: 1px 6px; border-radius: 6px;
+    background: color-mix(in srgb, var(--md-primary) 14%, transparent);
+}
+.chain-chip-name {
+    grid-area: name; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 13px; font-weight: 500;
+}
+.chain-chip-ms { grid-area: ms; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--md-on-surface-variant); }
+.chain-chip-ms.dead { color: var(--md-error); font-weight: 700; }
+.chain-chip-x {
+    grid-area: x;
+    border: none; border-radius: 50%;
+    background: transparent; color: var(--md-on-surface-variant);
+    font-size: 15px; line-height: 1; cursor: pointer;
+    padding: 2px; margin: -2px -2px -2px 0;
+}
+.chain-chip-add {
+    flex: 0 0 auto;
+    padding: 0 12px;
+    border: 1.5px dashed var(--md-primary); border-radius: 14px;
+    background: transparent; color: var(--md-primary);
+    font-size: 13px; font-weight: 600; white-space: nowrap;
     cursor: pointer;
 }
-
-.chain-hop-remove:active {
-    background: var(--md-surface-2);
-}
-
 .chain-add-hop {
     align-self: stretch;
     padding: 10px;
@@ -1750,14 +1822,66 @@ textarea::placeholder { color: var(--md-outline); }
     border-radius: var(--md-shape-sm);
     background: transparent;
     color: var(--md-primary);
-    font-size: 14px;
-    font-weight: 500;
-    cursor: pointer;
+    font-size: 14px; font-weight: 500; cursor: pointer;
 }
+.chain-add-hop:active { background: var(--md-surface-2); }
 
-.chain-add-hop:active {
-    background: var(--md-surface-2);
+/* ===== Chain node picker =====
+   The groups first, a tap expands one. A glass card that follows the theme
+   (.mv-float) over a scrim of the same theme. */
+.chain-picker-overlay {
+    position: fixed; inset: 0; z-index: 2400;
+    display: flex; align-items: flex-end; justify-content: center;
+    box-sizing: border-box;
+    padding: 0 10px calc(12px + env(safe-area-inset-bottom, 0px));
+    background: var(--mv-scrim);
+    -webkit-backdrop-filter: blur(calc(var(--mv-glass-blur) * .5)) saturate(140%);
+    backdrop-filter: blur(calc(var(--mv-glass-blur) * .5)) saturate(140%);
 }
+.chain-picker {
+    width: min(560px, 100%); max-height: 72vh;
+    display: flex; flex-direction: column; overflow: hidden;
+    opacity: 0; transform: translateY(16px);
+    transition: opacity .16s ease, transform .16s ease;
+}
+.chain-picker.show { opacity: 1; transform: none; }
+.chain-picker-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 0 18px; }
+.chain-picker-head h3 { margin: 0; font-family: var(--md-font-display); font-size: 17px; font-weight: 600; }
+.chain-picker-search { padding: 6px 14px 8px; }
+.chain-picker-search input {
+    width: 100%; box-sizing: border-box;
+    font: inherit; font-size: 14px;
+    padding: 9px 14px; border-radius: 999px;
+    border: 1px solid var(--mv-glass-border);
+    background: color-mix(in srgb, var(--md-surface) 55%, transparent);
+    color: var(--md-on-surface); outline: none;
+}
+.chain-picker-list { overflow-y: auto; padding: 0 8px 10px; }
+.chain-picker-group {
+    display: flex; align-items: center; gap: 8px;
+    padding: 11px 10px; border-radius: 12px;
+    cursor: pointer; user-select: none;
+}
+.chain-picker-group:hover { background: color-mix(in srgb, var(--md-on-surface) 6%, transparent); }
+.chain-picker-chev { flex: none; display: inline-block; color: var(--md-primary); font-size: 14px; transition: transform .15s; }
+.chain-picker-group.open .chain-picker-chev { transform: rotate(90deg); }
+.chain-picker-gname {
+    flex: 1 1 auto; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 14px; font-weight: 600;
+}
+.chain-picker-count { flex: none; font-size: 12px; color: var(--md-on-surface-variant); font-variant-numeric: tabular-nums; }
+.chain-picker-node { display: flex; align-items: center; gap: 10px; padding: 9px 10px 9px 28px; border-radius: 12px; cursor: pointer; }
+.chain-picker-node:hover { background: color-mix(in srgb, var(--md-primary) 10%, transparent); }
+.chain-picker-ntext { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.chain-picker-nname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+.chain-picker-nsub {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 11.5px; color: var(--md-on-surface-variant);
+    font-family: var(--md-font-mono, monospace);
+}
+.chain-picker-ping { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+.chain-picker-empty { padding: 20px 12px; text-align: center; color: var(--md-on-surface-variant); font-size: 13px; }
 
 /* ===== Toast Notifications ===== */
 .toast-container {
@@ -2501,8 +2625,8 @@ select option:active {
 .spinner {
     width: 40px;
     height: 40px;
-    border: 4px solid rgba(255, 255, 255, 0.1);
-    border-top-color: #007aff;
+    border: 4px solid color-mix(in srgb, var(--md-primary) 22%, transparent);
+    border-top-color: var(--md-primary);
     border-radius: 50%;
     animation: spin 1s linear infinite;
 }
@@ -3055,11 +3179,6 @@ textarea.pro-config-input {
     margin-top: 4px;
 }
 
-#confirm-modal-message {
-    white-space: pre-line;
-    overflow-wrap: anywhere;
-}
-
 #dns-leak-warning { margin-bottom: 16px; }
 #tether-offload-warning { margin: 0 0 16px; }
 
@@ -3253,9 +3372,6 @@ html.has-bg .config-item.builtin-node.selected {
 .sio-actions .btn { flex: 1; min-width: 120px; }
 .sio-actions .btn:disabled { opacity: .5; }
 
-/* The confirm dialog must sit above any other modal that opens it (e.g. settings import). */
-.modal-overlay.confirm-overlay { z-index: 2500; }
-
 
 /* ===== External control (magicv2ray://connect) ===== */
 .status-badge .status-node.ext::before { content: '-'; }
@@ -3331,9 +3447,10 @@ html.has-bg .config-item.builtin-node.selected {
     align-items: center;
     justify-content: center;
     padding: 16px;
-    background: rgba(0, 0, 0, .55);
+    background: var(--mv-scrim);
     font-family: var(--md-font-body);
 }
+/* The card itself is .mv-float (glass surface, see the recipe block). */
 .ext-dialog {
     width: min(420px, 100%);
     max-height: 90vh;
@@ -3342,9 +3459,7 @@ html.has-bg .config-item.builtin-node.selected {
     box-sizing: border-box;
     text-align: center;
     color: var(--md-on-surface);
-    background: var(--md-surface-3);
-    border-radius: var(--md-shape-xl);
-    box-shadow: 0 8px 32px rgba(0, 0, 0, .45);
+    border-radius: var(--mv-radius-xl);
 }
 .ext-dialog-icon {
     width: 56px; height: 56px;
@@ -3706,14 +3821,14 @@ input.traffic-limit-input { flex: 1; }
 /* ===== Update popup (release notes) ===== */
 .modal-overlay.update-overlay {
     display: flex; align-items: center; justify-content: center;
-    background: rgba(0,0,0,.6); padding: 16px; z-index: 2400; overflow: hidden;
+    background: var(--mv-scrim); padding: 16px; z-index: 2400; overflow: hidden;
 }
 .update-overlay[style*="display: none"] { display: none !important; }
 .update-dialog {
     width: 100%; max-width: 420px; max-height: 85vh;
     display: flex; flex-direction: column;
-    background: var(--md-surface); color: var(--md-on-surface);
-    border-radius: var(--md-shape-lg); box-shadow: var(--md-shadow-2); overflow: hidden;
+    color: var(--md-on-surface);
+    border-radius: var(--mv-radius-lg); overflow: hidden;
 }
 .update-dialog-head {
     display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
@@ -3802,13 +3917,6 @@ html.row-sorting, html.row-sorting body { overscroll-behavior: none; }
     margin-top: 4px;
 }
 @media (prefers-color-scheme: dark) { .routing-rule-warn { color: #ff6b6b; } }
-
-/* Three-way confirm (stay / discard / apply): the main action is the constructive one, not red. */
-.confirm-actions.choice { flex-wrap: wrap; }
-.confirm-actions.choice .btn-confirm-ok {
-    background: var(--md-primary);
-    color: var(--md-on-primary);
-}
 
 /* Category pickers: long category names are cut with an ellipsis instead of
    overflowing the field (edit node, move node, policy group pickers). */
@@ -4085,8 +4193,10 @@ body {
     --mv-glass-highlight: rgba(255, 255, 255, .26);
     --mv-glass-shadow: 0 18px 48px rgba(0, 0, 0, .30);
     --mv-liquid: linear-gradient(135deg, rgba(255,255,255,.16), rgba(255,255,255,.02) 38%, rgba(255,255,255,.07));
+    --mv-scrim: rgba(8, 10, 8, .54);
 }
 :root[data-theme="light"] {
+    --mv-scrim: rgba(40, 46, 40, .30);
     --mv-glass-bg: rgba(255, 255, 255, .46);
     --mv-glass-bg-strong: rgba(255, 255, 255, .72);
     --mv-glass-border: rgba(255, 255, 255, .72);
@@ -4361,8 +4471,14 @@ textarea { border-radius: 20px !important; }
 .bottom-nav-item.active { color: var(--md-primary); }
 
 /* ---- Modals / sheets ----------------------------------------------------- */
-.modal-overlay { background: rgba(8, 10, 8, .54); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
-:root[data-theme="light"] .modal-overlay { background: rgba(40, 46, 40, .30); }
+.modal-overlay { background: var(--mv-scrim); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+/* Loading: the scrim alone, no blur of its own - the box is a glass card. */
+.modal-overlay.loading-overlay { background: var(--mv-scrim); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.loading-box {
+    padding: 24px 40px;
+    display: flex; flex-direction: column; align-items: center; gap: 16px;
+}
+.loading-text { color: var(--md-on-surface); font-size: 15px; font-weight: 500; }
 .modal-window {
     background: color-mix(in srgb, var(--md-surface) 90%, transparent);
     border: 1px solid var(--mv-glass-border);
@@ -4390,7 +4506,6 @@ textarea { border-radius: 20px !important; }
     border: 1px solid var(--mv-glass-border);
     color: var(--md-primary);
 }
-.confirm-window, .ext-dialog { border-radius: var(--mv-radius-xl) !important; }
 .modal-section-divider { color: var(--md-primary); letter-spacing: 1.4px; }
 
 /* ---- Toasts -------------------------------------------------------------- */
@@ -4481,13 +4596,13 @@ textarea { border-radius: 20px !important; }
     right: auto !important;
     bottom: auto !important;
     z-index: 1150 !important;
-    border-radius: 20px !important;
+    border-radius: var(--mv-radius-lg) !important;
     /* The surface, not surface-3: with a wallpaper surface-3 is translucent and
        goes to zero at panel opacity 0, which left an open menu invisible. */
     background: color-mix(in srgb, var(--md-surface) 94%, transparent) !important;
     -webkit-backdrop-filter: blur(var(--mv-glass-blur)) saturate(160%);
     backdrop-filter: blur(var(--mv-glass-blur)) saturate(160%);
-    box-shadow: 0 18px 48px rgba(0,0,0,.34), inset 0 1px 0 var(--mv-glass-highlight);
+    box-shadow: var(--mv-glass-shadow), inset 0 1px 0 var(--mv-glass-highlight);
 }
 .mv-popup button { white-space: normal; }
 
@@ -4707,38 +4822,55 @@ html.bg-panel-clear.has-bg .dash-more-menu,
 html.bg-panel-clear.has-bg .category-dropdown-menu,
 html.bg-panel-clear.has-bg .node-dropdown-menu,
 html.bg-panel-clear.has-bg .modal-content,
-html.bg-panel-clear.has-bg .update-dialog,
-html.bg-panel-clear.has-bg .mini-confirm-card {
+html.bg-panel-clear.has-bg .update-dialog {
     background: color-mix(in srgb, var(--md-surface) 94%, transparent) !important;
     -webkit-backdrop-filter: blur(var(--mv-glass-blur)) saturate(160%) !important;
     backdrop-filter: blur(var(--mv-glass-blur)) saturate(160%) !important;
 }
 
-/* ===== Mini confirm (node selection) ========================================
-   Picking a node is a quick yes/no; it asks in a small card near the bottom
-   instead of dimming and blurring the whole page. */
-.mini-confirm-catcher {
+/* ===== Floating surfaces ====================================================
+   One recipe for everything that floats over the page: the confirm card, the
+   proxy-chain node picker, the permission dialog, the update notes, the loading
+   box. Colour and transparency come from the theme (light / dark glass), the
+   blur from App settings -> Background image -> Blur strength, so a popup
+   follows the theme the way the header and the cards do. */
+.mv-float {
+    /* The opaque theme surface carries most of the colour (it follows the seed and
+       day / night), the glass tint keeps a see-through edge; with the blur behind
+       it the card reads as frosted, without it (no compositor blur) still as a card. */
+    background: var(--mv-liquid), color-mix(in srgb, var(--md-surface) 55%, var(--mv-glass-bg-strong));
+    -webkit-backdrop-filter: blur(var(--mv-glass-blur)) saturate(170%);
+    backdrop-filter: blur(var(--mv-glass-blur)) saturate(170%);
+    border: 1px solid var(--mv-glass-border);
+    box-shadow: var(--mv-glass-shadow), inset 0 1px 0 var(--mv-glass-highlight);
+    border-radius: var(--mv-radius-lg);
+    color: var(--md-on-surface);
+}
+
+/* ===== Confirm card =========================================================
+   Every question is asked in the node-switch window: a small card near the
+   bottom, no page dim and no blur, outside tap / Back / Esc = cancel. It sits
+   above every modal that may open it (hosts, settings import, ...). */
+.mini-confirm-overlay {
     position: fixed;
     inset: 0;
-    z-index: 1890;
+    z-index: 2500;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    box-sizing: border-box;
+    padding: 0 10px calc(104px + env(safe-area-inset-bottom, 0px));
     background: transparent;
 }
 .mini-confirm-card {
-    position: fixed;
-    left: 50%;
-    transform: translateX(-50%) translateY(8px);
-    bottom: calc(104px + env(safe-area-inset-bottom, 0px));
-    z-index: 1900;
-    width: min(330px, calc(100vw - 40px));
-    background: color-mix(in srgb, var(--md-surface-3) 96%, transparent);
-    border: 1px solid var(--mv-glass-border, rgba(0, 0, 0, .08));
-    border-radius: 20px;
-    box-shadow: 0 14px 40px rgba(0, 0, 0, .30);
+    width: min(330px, 100%);
     padding: 14px 16px 12px;
+    box-sizing: border-box;
     opacity: 0;
+    transform: translateY(8px);
     transition: opacity .14s ease, transform .14s ease;
 }
-.mini-confirm-card.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.mini-confirm-card.show { opacity: 1; transform: translateY(0); }
 .mini-confirm-msg {
     margin: 0 0 10px;
     font-size: 13.5px;
@@ -4747,7 +4879,21 @@ html.bg-panel-clear.has-bg .mini-confirm-card {
     white-space: pre-line;
     overflow-wrap: anywhere;
 }
-.mini-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* What a prompt puts under the question (traffic-limit fields, a preset picker). */
+.mini-confirm-content { margin: 0 0 10px; }
+.mini-confirm-content:empty { display: none; }
+.mini-confirm-content .traffic-limit-fields { margin: 0 0 6px; }
+.mini-confirm-content > select {
+    width: 100%;
+    padding: 10px 14px;
+    font: inherit;
+    font-size: 14px;
+    color: var(--md-on-surface);
+    background: var(--md-surface-2);
+    border: 1px solid var(--md-outline);
+    border-radius: var(--md-shape-md);
+}
+.mini-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .mini-confirm-actions .btn { min-height: 36px; padding: 6px 16px; border-radius: 999px; font-size: 13px; }
 
 /* The UI behaves like an app: no text highlight or long-press callout on labels, buttons and cards.

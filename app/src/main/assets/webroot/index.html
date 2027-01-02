@@ -1259,7 +1259,7 @@
 
     <!-- Log of a category node test; see showTestLog() in main.js -->
     <div id="test-log-overlay" class="modal-overlay update-overlay" style="display: none;">
-        <div class="update-dialog" role="dialog" aria-modal="true" aria-labelledby="test-log-title">
+        <div class="update-dialog mv-float" role="dialog" aria-modal="true" aria-labelledby="test-log-title">
             <div class="update-dialog-head">
                 <div class="update-dialog-titles"><h2 id="test-log-title"></h2></div>
                 <button type="button" class="modal-icon-btn" id="test-log-x" onclick="closeTestLog()" aria-label="Close">&#10005;</button>
@@ -1274,7 +1274,7 @@
 
     <!-- App update popup with release notes; see updatecheck.js -->
     <div id="update-modal-overlay" class="modal-overlay update-overlay" style="display: none;">
-        <div class="update-dialog" role="dialog" aria-modal="true" aria-labelledby="update-modal-title">
+        <div class="update-dialog mv-float" role="dialog" aria-modal="true" aria-labelledby="update-modal-title">
             <div class="update-dialog-head">
                 <div class="update-dialog-titles">
                     <h2 id="update-modal-title" data-i18n="update_modal_title">New update available</h2>
@@ -1290,44 +1290,25 @@
         </div>
     </div>
 
-    <!-- Confirm Modal (KSU webui does not support window.confirm()) -->
-    <div id="confirm-modal-overlay" class="modal-overlay confirm-overlay" style="display: none;">
-        <div class="modal-window confirm-window">
-            <div class="modal-body confirm-body">
-                <p id="confirm-modal-message"></p>
-            </div>
-            <div class="confirm-actions">
-                <button id="confirm-modal-cancel" class="btn btn-confirm-cancel" data-i18n="confirm_cancel">Cancel</button>
-                <button id="confirm-modal-neutral" class="btn btn-confirm-cancel" style="display: none;"></button>
-                <button id="confirm-modal-ok" class="btn btn-confirm-ok" data-i18n="confirm_ok">OK</button>
-            </div>
-        </div>
-    </div>
-    <!-- Traffic limit input (KSU webui does not support window.prompt()) -->
-    <div id="traffic-limit-overlay" class="modal-overlay confirm-overlay" style="display: none;">
-        <div class="modal-window confirm-window">
-            <div class="modal-body confirm-body">
-                <p id="traffic-limit-title"></p>
-                <div class="traffic-limit-fields">
-                    <input id="traffic-limit-value" type="text" inputmode="decimal" autocomplete="off" class="traffic-limit-input">
-                    <select id="traffic-limit-unit" class="traffic-limit-input">
-                        <option value="1048576">MB</option>
-                        <option value="1073741824">GB</option>
-                    </select>
-                </div>
-                <small class="ip-hunter-hint" data-i18n="traffic_limit_hint">Counts what the device sends. Empty or 0 removes the limit.</small>
-                <small class="traffic-limit-error" id="traffic-limit-error"></small>
-            </div>
-            <div class="confirm-actions">
-                <button id="traffic-limit-cancel" class="btn btn-confirm-cancel" data-i18n="confirm_cancel">Cancel</button>
-                <button id="traffic-limit-ok" class="btn btn-confirm-ok" data-i18n="confirm_ok">OK</button>
+    <!-- The one confirm card of the app (the node-switch window): a small card near the
+         bottom, no page dim. Every question is asked here - showMiniConfirm() in main.js
+         fills it; a prompt (traffic limit) adds its fields under the message. The KSU webui
+         has no window.confirm() / window.prompt(). Back = cancel (backnav.js). -->
+    <div id="mv-confirm-overlay" class="mini-confirm-overlay" style="display: none;">
+        <div id="mv-confirm-card" class="mini-confirm-card mv-float" role="alertdialog" aria-labelledby="mv-confirm-message">
+            <p id="mv-confirm-message" class="mini-confirm-msg"></p>
+            <div id="mv-confirm-content" class="mini-confirm-content"></div>
+            <div id="mv-confirm-actions" class="mini-confirm-actions">
+                <button type="button" id="mv-confirm-cancel" class="btn btn-confirm-cancel" data-i18n="confirm_cancel">Cancel</button>
+                <button type="button" id="mv-confirm-neutral" class="btn btn-confirm-neutral" style="display: none;"></button>
+                <button type="button" id="mv-confirm-ok" class="btn btn-confirm-ok" data-i18n="confirm_ok">OK</button>
             </div>
         </div>
     </div>
     <!-- External connect request (magicv2ray://connect): asks like Shizuku's permission dialog.
          Who asks and the server are always visible; there is no details section. -->
     <div id="ext-modal-overlay" class="ext-scrim" style="display: none;">
-        <div class="ext-dialog" role="dialog" aria-modal="true" aria-labelledby="ext-question">
+        <div class="ext-dialog mv-float" role="dialog" aria-modal="true" aria-labelledby="ext-question">
             <div class="ext-dialog-icon">
                 <img id="ext-icon" alt="" style="display:none;">
                 <svg id="ext-icon-fallback" width="40" height="40" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5l8-3zm0 6a2.5 2.5 0 0 0-1 4.8V16h2v-3.2A2.5 2.5 0 0 0 12 8z"/></svg>
@@ -1345,7 +1326,7 @@
     </div>
     <!-- "How apps connect" help, opened by the (?) button of the Access permissions tab -->
     <div id="access-help-overlay" class="ext-scrim" style="display: none;">
-        <div class="ext-dialog ext-help" role="dialog" aria-modal="true" aria-labelledby="access-help-title">
+        <div class="ext-dialog ext-help mv-float" role="dialog" aria-modal="true" aria-labelledby="access-help-title">
             <h3 id="access-help-title" class="ext-question" data-i18n="access_howto_title">How apps connect</h3>
             <small class="ext-hint ext-help-text" data-i18n="access_howto_text">Link (websites and apps), with the uri URL-encoded.</small>
             <pre class="ext-uri ext-code">magicv2ray://connect?uri=socks%3A%2F%2F127.0.0.1%3A4311&amp;name=My%20app&amp;exclude=com.example.app
@@ -1360,7 +1341,7 @@ extras  uri, name, exclude</pre>
     </div>
     <!-- Activity log of one app, opened from its card in the Access permissions tab -->
     <div id="access-log-overlay" class="ext-scrim" style="display: none;">
-        <div class="ext-dialog ext-help" role="dialog" aria-modal="true" aria-labelledby="access-log-title">
+        <div class="ext-dialog ext-help mv-float" role="dialog" aria-modal="true" aria-labelledby="access-log-title">
             <h3 id="access-log-title" class="ext-question"></h3>
             <small id="access-log-pkg" class="ext-hint"></small>
             <div id="access-log-list" class="access-log-list"></div>
@@ -1940,27 +1921,57 @@ extras  uri, name, exclude</pre>
         </div>
     </div>
 
-    <!-- Proxy Chain Modal -->
+    <!-- Proxy Chain Modal: a diagram of the layers (hops), each with up to three
+         candidate nodes, and the arrows of the path the traffic takes. See the
+         "Proxy Chain Modal" block in main.js. -->
     <div id="proxy-chain-modal" class="modal-overlay" style="display: none;">
         <div class="modal-window">
             <header class="modal-header">
                 <button class="modal-icon-btn" onclick="closeProxyChainModal()">←</button>
-                <h2 data-i18n="modal_proxy_chain_title">Add Proxy Chain</h2>
+                <h2 id="proxy-chain-title" data-i18n="modal_proxy_chain_title">Add Proxy Chain</h2>
                 <button class="modal-icon-btn check-btn" onclick="saveProxyChain()">✓</button>
             </header>
-            <div class="modal-body" style="padding: 16px; display: flex; flex-direction: column; gap: 18px;">
-                <div class="chain-info-box" data-i18n="proxy_chain_desc">
-                    Traffic flows: Client → Hop 1 → Hop 2 → … → Hop N → Internet.<br>
-                    Each hop's traffic is tunneled inside the previous hop.
-                </div>
+            <div class="modal-body chain-body">
                 <div class="edit-item-field">
                     <label data-i18n="lbl_chain_name">Chain Name</label>
                     <input type="text" id="chain-name" placeholder="My Proxy Chain">
                 </div>
-                <div id="chain-hop-list" class="chain-hop-list"></div>
-                <div class="chain-arrow">↓</div>
-                <div class="chain-internet-label" data-i18n="chain_internet">🌐 Internet</div>
+                <!-- Fixed or auto: shown once a layer has two or more candidates -->
+                <div class="chain-mode-row" id="chain-mode-row" style="display: none;">
+                    <span class="chain-mode-label" data-i18n="lbl_chain_mode">Switching</span>
+                    <div class="chain-mode-seg" id="chain-mode-seg" role="radiogroup" aria-label="Switching">
+                        <button type="button" id="chain-mode-fixed" onclick="setChainMode('fixed')" data-i18n="chain_mode_fixed">Fixed</button>
+                        <button type="button" id="chain-mode-auto" onclick="setChainMode('auto')" data-i18n="chain_mode_auto">Auto</button>
+                    </div>
+                    <button type="button" class="chain-test-btn" id="chain-test-btn" onclick="chainEditorTest()" data-i18n="btn_chain_test_now">Test now</button>
+                </div>
+                <p class="chain-mode-hint" id="chain-mode-hint" style="display: none;"></p>
+                <div class="chain-diagram" id="chain-diagram">
+                    <svg class="chain-arrows" id="chain-arrows" aria-hidden="true"></svg>
+                    <div class="chain-endpoint chain-endpoint-client" id="chain-client" data-i18n="chain_client">📱 This device</div>
+                    <div id="chain-hop-list" class="chain-hop-list"></div>
+                    <div class="chain-endpoint chain-endpoint-inet" id="chain-internet" data-i18n="chain_internet">🌐 Internet</div>
+                </div>
+                <button type="button" class="chain-add-hop" id="chain-add-hop" onclick="addChainHop()" data-i18n="btn_add_hop">+ Add hop</button>
+                <div class="chain-info-box" data-i18n="proxy_chain_desc">
+                    Traffic flows: Client → Hop 1 → Hop 2 → … → Hop N → Internet.<br>
+                    Each hop's traffic is tunneled inside the previous hop.
+                </div>
             </div>
+        </div>
+    </div>
+    <!-- Node picker of the proxy-chain editor: the groups first, tap one to expand its
+         nodes. A floating glass card that follows the theme (.mv-float). -->
+    <div id="chain-picker-overlay" class="chain-picker-overlay" style="display: none;">
+        <div class="chain-picker mv-float" role="dialog" aria-modal="true" aria-labelledby="chain-picker-title">
+            <div class="chain-picker-head">
+                <h3 id="chain-picker-title"></h3>
+                <button type="button" class="modal-icon-btn" id="chain-picker-cancel" onclick="closeChainPicker()" data-i18n-aria="access_help_close" aria-label="Close">✕</button>
+            </div>
+            <div class="chain-picker-search">
+                <input type="search" id="chain-picker-query" data-i18n-placeholder="chain_picker_search" placeholder="Search nodes" autocomplete="off">
+            </div>
+            <div class="chain-picker-list" id="chain-picker-list"></div>
         </div>
     </div>
 
@@ -2505,10 +2516,10 @@ extras  uri, name, exclude</pre>
         </div>
     </nav>
 
-    <div id="loading-overlay" class="modal-overlay" style="display: none; justify-content: center; align-items: center; z-index: 9999; backdrop-filter: blur(3px);">
-        <div style="background: rgba(0, 0, 0, 0.85); padding: 24px 40px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; gap: 16px; border: 1px solid #333; box-shadow: 0 8px 32px rgba(0,0,0,0.5);">
+    <div id="loading-overlay" class="modal-overlay loading-overlay" style="display: none;">
+        <div class="loading-box mv-float">
             <div class="spinner"></div>
-            <div id="loading-text" style="color: #fff; font-size: 15px; font-weight: 500;" data-i18n="loading_please_wait">Please wait...</div>
+            <div id="loading-text" class="loading-text" data-i18n="loading_please_wait">Please wait...</div>
         </div>
     </div>
 </body>

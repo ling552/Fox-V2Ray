@@ -372,7 +372,8 @@ Both are `freedom` outbounds with a catch-all `firewall` rule; the `blackhole` p
 
 Other notes:
 
-* **Proxy chains:** `chain://localhost/?hopList=<urlencode(JSON array of node URIs)>`, 2–16 hops.
+* **Proxy chains:** `chain://localhost/?hopList=<urlencode(JSON array of node URIs)>`, 2–16 hops. A hop may have up to three candidates: `&cands=<urlencode(JSON array of arrays, aligned with hopList)>` (display order, the one in use among them), and `&mode=auto` picks the candidate of every multi-candidate hop by delay. `hopList` is always the chain in use: the config, the API and older versions read it and ignore the rest. Auto switching is done by the WebUI, not by Xray — a balancer cannot sit in the middle of a `proxySettings` chain: `chainAutoProbe()` (main.js) measures each candidate end to end in its place with the real-delay probe, `chainEffectiveHops()` (helper.js) picks, `chainAutoCommit()` writes `hopList` back and reloads.
+* **Confirm card:** every question is the node-switch card (`_confirmCard()` in main.js, `#mv-confirm-overlay` in index.html); a prompt passes its fields as `content`, `showConfirm()` / `showChoice()` / `promptTrafficLimit()` are built on it. Floating surfaces (the card, the chain node picker, the permission dialog, the update notes, the loading box) use the `.mv-float` recipe in style.css.
 * **Policy groups:** `policygroup://localhost/?type=<random|roundRobin|leastPing|leastLoad>&members=…` (API level 3).
 * **Xray fork changes:** block on VLESS no-TLS/no-encryption and Trojan no-TLS is removed (UI shows warnings); UID-based process lookup (`common/net/find_uid_app.go`).
 * **Live upgrade:** from versionCode 176 the app stops the service (`service --stop`), replaces the module and restarts without reboot; older installs stage in `modules_update` and need a reboot.
